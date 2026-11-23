@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 
@@ -131,16 +130,7 @@ function TestScreenMock() {
 
 export default function Landing() {
   const { token } = useAuthStore();
-  const [index, setIndex] = useState(0);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setIndex((i) => (i + 1) % slides.length);
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const slide = slides[index];
+  const slide = slides[0];
 
   return (
     <main className="bg-page text-fg">
@@ -198,18 +188,8 @@ export default function Landing() {
             </p>
           </div>
 
-          {/* slide indicator */}
-          <div className="absolute bottom-8 left-6 right-6 flex items-center justify-between lg:left-10 lg:right-10">
-            <div className="flex items-center gap-4 text-xs font-bold tracking-widest text-white/70">
-              <span className="text-white">0{index + 1}</span>
-              <div className="h-[3px] w-40 overflow-hidden rounded bg-white/20">
-                <div
-                  className="h-full bg-[#5DD62C] transition-all duration-700"
-                  style={{ width: `${((index + 1) / slides.length) * 100}%` }}
-                />
-              </div>
-              <span>0{slides.length}</span>
-            </div>
+          {/* sample stat */}
+          <div className="absolute bottom-8 left-6 right-6 flex items-center justify-end lg:left-10 lg:right-10">
             <span className="hidden text-[11px] font-bold tracking-[0.2em] text-[#5DD62C] sm:block">
               {slide.stat}
             </span>
