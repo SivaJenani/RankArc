@@ -2,7 +2,7 @@ from datetime import datetime
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user
@@ -73,6 +73,34 @@ async def start_attempt(
     await db.commit()
     await db.refresh(attempt)
 
+    return {
+        "attempt_id": attempt.id,
+        "paper_id": paper_id,
+        "total_questions": len(questions),
+        "started_at": attempt.started_at.isoformat(),
+        "questions": await _test_questions(db, questions),
+        "duration_seconds": _get_duration_from_paper(paper),
+    }
+
+
+@router.get("/{attempt_id}/questions")
+async def get_attempt_questions(
+    attempt_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _get_owned_attempt(attempt_id, current_user.id, db)
+    rows = await db.scalars(
+        select(Question).join(AttemptAnswer, AttemptAnswer.question_id == Question.id)
+        .where(AttemptAnswer.attempt_id == attempt_id).order_by(Question.question_number)
+    )
+    return await _test_questions(db, rows.all())
+
+
+async def _test_questions(db, questions):
+    from app.services.math_text import source_formatter
+    paper = await db.get(Paper, questions[0].paper_id) if questions else None
+    format_text = source_formatter(paper.file_path if paper else None)
     # Build question list WITHOUT revealing correct answers
     questions_out: list[dict] = []
     for q in questions:
@@ -82,14 +110,14 @@ async def start_attempt(
         opts = opts_result.scalars().all()
         # Hide is_correct and correct_option_id
         safe_opts = [
-            OptionRead(id=o.id, label=o.label, option_text=o.option_text, image_url=o.image_url, is_correct=False)
+            OptionRead(id=o.id, label=o.label, option_text=format_text(o.option_text), image_url=o.image_url, is_correct=False)
             for o in opts
         ]
         questions_out.append(
             {
                 "id": q.id,
                 "question_number": q.question_number,
-                "question_text": q.question_text,
+                "question_text": format_text(q.question_text),
                 "question_type": q.question_type,
                 "explanation": None,
                 "correct_option_id": None,
@@ -98,14 +126,7 @@ async def start_attempt(
             }
         )
 
-    return {
-        "attempt_id": attempt.id,
-        "paper_id": paper_id,
-        "total_questions": len(questions),
-        "started_at": attempt.started_at.isoformat(),
-        "questions": questions_out,
-        "duration_seconds": _get_duration_from_paper(paper),
-    }
+    return questions_out
 
 
 def _get_duration_from_paper(paper: Paper) -> int | None:
@@ -132,11 +153,17 @@ async def submit_attempt(
     """Save all answers, calculate score, and mark the attempt as completed."""
     attempt = await _get_owned_attempt(attempt_id, current_user.id, db)
 
-    if attempt.status == "completed":
+    if attempt.status != "in_progress":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Attempt already submitted",
+            detail="This attempt has already ended.",
         )
+
+    claimed = await db.execute(update(Attempt).where(
+        Attempt.id == attempt.id, Attempt.status == "in_progress"
+    ).values(status="submitting"))
+    if claimed.rowcount != 1:
+        raise HTTPException(status_code=409, detail="This attempt has already ended.")
 
     recorded = (await db.execute(select(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt.id))).scalars().all()
     if not recorded or len(recorded) != attempt.total_questions:
@@ -181,6 +208,24 @@ async def submit_attempt(
     return AttemptRead.model_validate(attempt)
 
 
+@router.post("/{attempt_id}/discontinue")
+async def discontinue_attempt(
+    attempt_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    attempt = await _get_owned_attempt(attempt_id, current_user.id, db)
+    if attempt.status == "discontinued":
+        return {"id": attempt.id, "status": "discontinued"}
+    result = await db.execute(update(Attempt).where(
+        Attempt.id == attempt.id, Attempt.status == "in_progress"
+    ).values(status="discontinued", updated_at=datetime.utcnow()))
+    if result.rowcount != 1:
+        raise HTTPException(status_code=409, detail="This attempt has already ended.")
+    await db.commit()
+    return {"id": attempt.id, "status": "discontinued"}
+
+
 @router.get("/{attempt_id}/result", response_model=AttemptResult)
 async def get_attempt_result(
     attempt_id: int,
@@ -203,6 +248,9 @@ async def get_attempt_result(
     attempt_answers = aa_result.scalars().all()
 
     answer_items: list[AnswerResultItem] = []
+    from app.services.math_text import source_formatter
+    paper = await db.get(Paper, attempt.paper_id)
+    format_text = source_formatter(paper.file_path if paper else None)
     for aa in attempt_answers:
         q_result = await db.execute(select(Question).where(Question.id == aa.question_id, Question.paper_id == attempt.paper_id))
         question: Question | None = q_result.scalar_one_or_none()
@@ -213,12 +261,12 @@ async def get_attempt_result(
             select(Option).where(Option.question_id == question.id).order_by(Option.label)
         )
         opts = opts_result.scalars().all()
-        opts_read = [OptionRead.model_validate(o) for o in opts]
+        opts_read = [OptionRead.model_validate(o).model_copy(update={"option_text": format_text(o.option_text)}) for o in opts]
 
         answer_items.append(
             AnswerResultItem(
                 question_id=question.id,
-                question_text=question.question_text,
+                question_text=format_text(question.question_text),
                 selected_option_id=aa.selected_option_id,
                 correct_option_id=question.correct_option_id,
                 is_correct=bool(aa.is_correct) if aa.is_correct is not None else None,

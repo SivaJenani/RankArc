@@ -92,7 +92,7 @@ def upload_docx(client, headers, keyed=True):
         doc.add_paragraph('(A) 3 (B) 4 (C) 5 (D) 6')
         if keyed: doc.add_paragraph('Answer: B')
     buf = io.BytesIO(); doc.save(buf)
-    r = client.post('/api/papers/upload', headers=headers, files={'file': ('paper.docx', buf.getvalue())}, data={'title':'Synthetic'})
+    r = client.post('/api/papers/upload', headers=headers, files={'file': ('paper.docx', buf.getvalue())}, data={'title':'Synthetic', 'exam_type': 'Other', 'custom_exam': 'Synthetic Practice'})
     assert r.status_code == 201, r.text
     pid = r.json()['id']
     status = client.get(f'/api/papers/{pid}/status', headers=headers).json()
@@ -151,8 +151,8 @@ def test_unkeyed_practice_is_not_falsely_scored(api):
 def test_bad_uploads(api):
     a = account(api, 'upload')
     for filename, data in [('old.doc', b'bad'),('empty.pdf',b'')]:
-        assert api.post('/api/papers/upload', headers=a, files={'file':(filename,data)}).status_code == 422
-    r = api.post('/api/papers/upload', headers=a, files={'file':('broken.pdf',b'not a PDF')})
+        assert api.post('/api/papers/upload', headers=a, files={'file':(filename,data)}, data={'exam_type': 'SSC'}).status_code == 422
+    r = api.post('/api/papers/upload', headers=a, files={'file':('broken.pdf',b'not a PDF')}, data={'exam_type': 'SSC'})
     assert r.status_code == 201
     state = api.get(f'/api/papers/{r.json()["id"]}/status', headers=a).json()
     assert state['status'] == 'failed'
@@ -172,7 +172,16 @@ def test_actual_scan_upload_and_private_images(api):
     assert [q['question_number'] for q in qs]==list(range(1,101))
     assert all([o['label'] for o in q['options']]==list('ABCDE') for q in qs)
     assert all(q['correct_option_id'] is None for q in qs)
-    image=qs[0]['image_url']
+    assert qs[0]['image_url'] is None
+    assert '(Underlined: Reverence)' in qs[0]['question_text']
+    assert [o['option_text'] for o in qs[0]['options']] == [
+        'Deep Respect', 'Cruel', 'Desert', 'Brutal', 'Answer not known'
+    ]
+    review = api.get(f'/api/papers/{pid}/answer-key/review',headers=a).json()
+    assert review['questions'][0]['tick'] == 'A'
+    assert all(not q['saved'] for q in review['questions'])
+    assert api.get(f'/api/papers/{pid}/answer-key/review',headers=b).status_code == 403
+    image=qs[2]['image_url']
     assert api.get(image,headers=a).status_code==200
     assert api.get(image).status_code==401
     assert api.get(image,headers=b).status_code==403
@@ -180,6 +189,9 @@ def test_actual_scan_upload_and_private_images(api):
     assert api.get(f'/api/papers/{pid}/assets/not-real.png',headers=a).status_code==404
     start=api.post(f'/api/attempts/start/{pid}',headers=a).json()
     assert len(start['questions'])==100 and start['duration_seconds']==10800
+    refreshed = api.get(f"/api/attempts/{start['attempt_id']}/questions", headers=a)
+    assert refreshed.json() == start['questions']
+    assert api.get(f"/api/attempts/{start['attempt_id']}/questions", headers=b).status_code == 403
     r=api.post(f'/api/attempts/{start["attempt_id"]}/submit',headers=a,json={'answers':[]})
     assert r.status_code==200 and r.json()['score'] is None
     result=api.get(f'/api/attempts/{start["attempt_id"]}/result',headers=a).json()
@@ -249,7 +261,51 @@ def test_scanned_answer_key_ocr(tmp_path):
     from PIL import Image,ImageDraw,ImageFont
     from app.services.answer_keys import read_key,parse_key
     image=Image.new('RGB',(800,450),'white');draw=ImageDraw.Draw(image)
-    font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',36)
+    font_name = 'arial.ttf' if os.name == 'nt' else '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
+    font = ImageFont.truetype(font_name, 36)
     draw.multiline_text((40,40),'Answer Key\n1 B\n2 A\n3 D',font=font,fill='black',spacing=14)
     path=tmp_path/'key.png';image.save(path)
     assert parse_key(read_key(str(path)))==[{'number':1,'label':'B'},{'number':2,'label':'A'},{'number':3,'label':'D'}]
+
+
+def test_long_pdf_key_and_partial_review(api, tmp_path):
+    import fitz
+    a = account(api, 'long-key')
+    pid = upload_docx(api, a, keyed=False)
+    route = f'/api/papers/{pid}/answer-key'
+    with fitz.open() as doc:
+        for page_num in range(28):
+            page = doc.new_page()
+            page.insert_text((40, 65), 'Answer sheet for the practice paper')
+            if page_num >= 25:
+                page.insert_text((40, 100), f'{page_num-24} B')
+        preview = api.post(route+'/preview', headers=a,
+                           files={'file': ('answers.pdf', doc.tobytes(), 'application/pdf')})
+    assert preview.status_code == 200 and preview.json()['errors'] == []
+    review = api.get(route+'/review', headers=a).json()
+    assert all(q['tick'] is None for q in review['questions'])
+    draft = {'reviewed_paper': True, 'fingerprint': review['fingerprint'],
+             'entries': [{'number': 1, 'label': 'C'}], 'confirmed': False}
+    assert api.post(route+'/apply', headers=a, json=draft).status_code == 422
+    draft['confirmed'] = True
+    saved = api.post(route+'/apply', headers=a, json=draft)
+    assert saved.status_code == 200
+    copy = api.get(f"/api/papers/{saved.json()['paper_id']}/answer-key/review", headers=a).json()
+    assert [q['saved'] for q in copy['questions']] == ['C', '', '']
+    assert api.get(route+'/review', headers=a).json() == review
+
+@pytest.mark.skipif(not os.getenv("RANKLY_TAMIL_TEST_PDF"), reason="Optional scanned Group IV booklet")
+def test_tamil_booklet_skips_instruction_numbers(tmp_path, monkeypatch):
+    from app.config import get_settings
+    from app.services.llm_extractor import _read_document
+    settings = get_settings()
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+    meta, questions = _read_document(os.environ["RANKLY_TAMIL_TEST_PDF"], 1, settings)
+    assert meta["extraction_method"] == "tamil-english-ocr"
+    assert [q["question_number"] for q in questions] == list(range(1, 201))
+    assert all([o["label"] for o in q["options"]] == list("ABCDE") for q in questions)
+    assert all(o["option_text"].strip() for q in questions for o in q["options"])
+    assert "எட்டுத்தொகை" in questions[0]["question_text"]
+    assert "eligibility" not in questions[0]["question_text"].lower()
+    assert "Detroit" in questions[100]["question_text"]
+    assert all("\n\n" in q["question_text"] for q in questions[100:])

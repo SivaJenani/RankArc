@@ -26,7 +26,7 @@ def read_key(path):
     if ext == '.docx':
         from app.services.parser import extract_text_from_docx
         return extract_text_from_docx(path)
-    import pytesseract
+    from app.services.ocr import pytesseract
     from PIL import Image
     if ext in {'.png', '.jpg', '.jpeg'}:
         with Image.open(path) as image:
@@ -37,8 +37,10 @@ def read_key(path):
         import fitz
         chunks = []
         with fitz.open(path) as doc:
-            if doc.needs_pass or len(doc) > 20:
-                raise ValueError('Upload an unlocked answer key with at most 20 pages.')
+            if doc.needs_pass:
+                raise ValueError('Unlock the answer-key PDF before uploading it.')
+            if len(doc) > 300:
+                raise ValueError('Split answer-key PDFs longer than 300 pages before uploading.')
             for page in doc:
                 text = page.get_text(sort=True)
                 if len(text.strip()) < 20:
@@ -50,7 +52,7 @@ def read_key(path):
     raise ValueError('Use PDF, DOCX, TXT, CSV, PNG or JPG for the answer key.')
 
 
-def validate_mapping(entries, questions):
+def validate_mapping(entries, questions, *, require_complete=True):
     # questions: [{number, labels, ...}]. Never infer an offset or renumber a key.
     errors, seen, lookup = [], {}, {}
     for q in questions:
@@ -68,6 +70,6 @@ def validate_mapping(entries, questions):
         elif label not in lookup[n]['labels']:
             errors.append(f'Question {n} has no option {label}.')
     missing = sorted(set(lookup) - set(seen))
-    if missing:
+    if require_complete and missing:
         errors.append('Missing key answers for questions: ' + ', '.join(map(str, missing[:40])) + ('...' if len(missing) > 40 else ''))
     return errors

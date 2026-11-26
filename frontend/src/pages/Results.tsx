@@ -1,3 +1,5 @@
+import MathText from '../components/MathText';
+import QuestionContent, { matchingChoice, matchingLists } from '../components/QuestionContent';
 import PrivateImage from '../components/PrivateImage';
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -47,9 +49,9 @@ function AnswerCard({ item, index }: { item: ResultQuestion; index: number }) {
         </span>
         <div className="flex-1 min-w-0">
           <p className="text-fg font-semibold text-sm leading-relaxed line-clamp-2">
-            {item.text}
+            <MathText text={matchingLists(item.text)?.title ?? item.text} />
           </p>
-          <div className="flex items-center gap-3 mt-2">
+          <div className="flex flex-wrap items-center gap-3 mt-2">
             {isSkipped ? (
               <span className="text-xs text-muted font-semibold">— Not answered</span>
             ) : ungraded ? (
@@ -85,7 +87,7 @@ function AnswerCard({ item, index }: { item: ResultQuestion; index: number }) {
       {/* Expanded detail */}
       {expanded && (
         <div className="px-4 pb-4 space-y-3 border-t border-fg/10 pt-3">
-          {/* Question Diagram / Image if present */}
+          {matchingLists(item.text) && <QuestionContent text={item.text} />}
           {item.image_url && (
             <div className="mb-3 p-2 bg-card rounded-xl border border-fg/10 max-w-md shadow-sm">
               <PrivateImage
@@ -118,7 +120,7 @@ function AnswerCard({ item, index }: { item: ResultQuestion; index: number }) {
                   }`}>
                     {opt.label || String.fromCharCode(65 + i)}
                   </span>
-                  <span className="text-sm text-fg font-medium flex-1">{opt.text}</span>
+                  <span className="text-sm text-fg font-medium flex-1"><MathText text={matchingChoice(item.text, opt.text)} /></span>
                   {isCorrect && (
                     <span className="text-xs text-deeptext font-bold">✓ Correct</span>
                   )}
@@ -145,7 +147,7 @@ function AnswerCard({ item, index }: { item: ResultQuestion; index: number }) {
           {item.explanation && (
             <div className="text-sm text-deeptext bg-accent/10 border border-accent/30 rounded-xl p-3">
               <p className="font-bold text-fg mb-1 text-xs uppercase tracking-wide">Explanation</p>
-              <p className="leading-relaxed">{item.explanation}</p>
+              <p className="leading-relaxed"><MathText text={item.explanation} /></p>
             </div>
           )}
         </div>
@@ -185,8 +187,8 @@ export default function Results() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-page px-4 py-10">
-        <div className="max-w-3xl mx-auto space-y-4">
+      <div className="min-h-screen bg-page page-frame py-10">
+        <div className="w-full space-y-4">
           {[1, 2, 3].map((i) => (
             <div key={i} className="bg-card/60 border border-fg/5 rounded-2xl h-24 animate-pulse" />
           ))}
@@ -217,10 +219,10 @@ export default function Results() {
     : 0;
 
   return (
-    <div className="min-h-screen bg-page px-4 py-8">
-      <div className="max-w-3xl mx-auto">
+    <div className="min-h-screen bg-page page-frame py-8">
+      <div className="w-full">
         {/* Score card */}
-        <div className="bg-nav text-invfg border border-deeptext rounded-3xl p-6 md:p-8 mb-8 shadow-2xl">
+        <div className="bg-nav text-invfg border border-deeptext rounded-3xl p-4 sm:p-6 md:p-8 mb-8 shadow-2xl">
           <div className="flex items-center justify-between flex-wrap gap-4 mb-6">
             <div>
               <p className="text-accent text-xs font-black uppercase tracking-widest mb-1">
@@ -237,7 +239,7 @@ export default function Results() {
             </div>
           </div>
 
-          <div className="flex gap-3 flex-wrap">
+          <div className="grid grid-cols-2 sm:flex gap-3 sm:flex-wrap">
             {[
               { label: 'Correct', value: correct, color: 'bg-deep text-accent border border-accent/40' },
               { label: 'Incorrect', value: wrong, color: 'bg-red-950/60 text-red-400 border border-red-800/40' },
@@ -253,23 +255,23 @@ export default function Results() {
         </div>
 
         {/* Action buttons */}
-        <div className="flex gap-3 mb-8 flex-wrap">
+        <div className="grid grid-cols-1 sm:flex gap-3 mb-8 sm:flex-wrap">
           <button
             onClick={handleRetake}
             disabled={retaking}
-            className="flex items-center gap-2 px-5 py-3 bg-accent hover:bg-accenth text-onaccent font-black rounded-xl transition-all shadow-md disabled:opacity-50"
+            className="flex justify-center items-center gap-2 px-5 py-3 bg-accent hover:bg-accenth text-onaccent font-black rounded-xl transition-all shadow-md disabled:opacity-50"
           >
             {retaking ? 'Starting…' : '↺ Retake Test'}
           </button>
           <Link
             to="/dashboard"
-            className="flex items-center gap-2 px-5 py-3 bg-card border border-fg/20 hover:border-deeptext text-fg font-bold rounded-xl transition-colors shadow-sm"
+            className="flex justify-center items-center gap-2 px-5 py-3 bg-card border border-fg/20 hover:border-deeptext text-fg font-bold rounded-xl transition-colors shadow-sm"
           >
             ← Dashboard
           </Link>
           <Link
             to="/history"
-            className="flex items-center gap-2 px-5 py-3 bg-card border border-fg/20 hover:border-deeptext text-fg font-semibold rounded-xl transition-colors shadow-sm"
+            className="flex justify-center items-center gap-2 px-5 py-3 bg-card border border-fg/20 hover:border-deeptext text-fg font-semibold rounded-xl transition-colors shadow-sm"
           >
             History
           </Link>

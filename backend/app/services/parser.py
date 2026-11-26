@@ -8,7 +8,8 @@ QUESTION_START = re.compile(r"^\s*(?:Q(?:uestion)?\s*\.?\s*)?\d{1,4}\s*[.)、:]\
 
 
 def _pdf_lines(page):
-    words = page.get_text("words", sort=True)
+    from app.services.math_text import pdf_words
+    words = pdf_words(page)
     rows = {}
     for word in words:
         rows.setdefault((word[5], word[6]), []).append(word)
@@ -45,7 +46,7 @@ def extract_text_from_pdf(file_path: str) -> str:
             # Decide per page. A text cover must not hide scanned questions later.
             if len(re.sub(r"\s", "", text)) < 40 or "\ufffd" in text:
                 try:
-                    import pytesseract
+                    from app.services.ocr import pytesseract
                     from PIL import Image
                     pix = page.get_pixmap(matrix=fitz.Matrix(2.5, 2.5), alpha=False)
                     image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
@@ -75,10 +76,14 @@ def extract_text_from_docx(file_path: str) -> str:
     if doc.inline_shapes:
         raise ValueError("This DOCX contains images. Export it to PDF and upload that PDF to preserve the images.")
     chunks = []
+    from app.services.math_text import superscript, subscript
+    def paragraph_text(paragraph):
+        return "".join(superscript(run.text) if run.font.superscript else
+                       subscript(run.text) if run.font.subscript else run.text for run in paragraph.runs)
     # Preserve paragraphs and tables in their original order, including merged cells.
     for child in doc.element.body.iterchildren():
         if child.tag.endswith("}p"):
-            chunks.append(Paragraph(child, doc).text)
+            chunks.append(paragraph_text(Paragraph(child, doc)))
         elif child.tag.endswith("}tbl"):
             for row in Table(child, doc).rows:
                 seen = set()
@@ -87,8 +92,8 @@ def extract_text_from_docx(file_path: str) -> str:
                     if cell._tc in seen:
                         continue
                     seen.add(cell._tc)
-                    cells.append(cell.text)
-                chunks.append("\n".join(cells))
+                    cells.append("\n".join(paragraph_text(paragraph) for paragraph in cell.paragraphs))
+                chunks.append("\t".join(cells))
     return "\n".join(chunks)
 
 

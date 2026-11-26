@@ -17,20 +17,21 @@ import PaperReview from './pages/PaperReview';
 import TestScreen from './pages/TestScreen';
 import Results from './pages/Results';
 import History from './pages/History';
+import Profile from './pages/Profile';
 import { DEMO_MODE, resetDemo } from './api/demo';
 
 function DemoNavbar() {
-  return <><nav className="bg-nav text-invfg border-b border-deeptext px-4 py-3"><div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
+  return <><nav className="bg-nav text-invfg border-b border-deeptext page-frame py-3"><div className="flex flex-wrap items-center justify-between gap-3">
     <Link to="/" className="font-black text-xl text-accent">RankArc <span className="text-sm text-invfg">sample demo</span></Link>
     <div className="flex items-center gap-4 text-sm"><ThemeToggle/><Link to="/dashboard">My Papers</Link><Link to="/history">History</Link></div>
-  </div></nav><aside className="bg-accent/10 border-b border-accent/30 text-fg px-4 py-3 text-xs"><div className="max-w-5xl mx-auto flex flex-wrap gap-3 justify-between items-center"><p className="max-w-3xl">SAMPLE DEMO: synthetic questions only. No login, AI extraction, server uploads or personal data. Demo edits and results stay in this tab. Closing the tab or resetting clears them.</p><button onClick={resetDemo} className="text-deeptext border border-deeptext rounded-lg px-3 py-2">Reset demo</button></div></aside></>;
+  </div></nav><aside className="bg-accent/10 border-b border-accent/30 text-fg page-frame py-3 text-xs"><div className="flex flex-wrap gap-3 justify-between items-center"><p className="max-w-3xl">SAMPLE DEMO: synthetic questions only. No login, AI extraction, server uploads or personal data. Demo edits and results stay in this tab. Closing the tab or resetting clears them.</p><button onClick={resetDemo} className="text-deeptext border border-deeptext rounded-lg px-3 py-2">Reset demo</button></div></aside></>;
 }
 function DemoUpload() {
   const navigate=useNavigate();
-  return <main className="min-h-screen bg-page text-fg px-4 py-10"><section className="max-w-xl mx-auto space-y-5"><h1 className="text-3xl font-black">Upload Paper</h1><div className="bg-card border border-fg/10 p-6 rounded-2xl space-y-4"><h2 className="m-0 text-xl font-bold text-fg">Try the sample paper</h2><p className="text-muted">This demo uses ten built-in arithmetic questions. No file is uploaded or extracted. Real-file processing is not part of this login-free demo.</p><p className="text-sm text-muted">Open the sample, review or edit questions, choose the sample shift, take a timed mock test, then inspect the score and answer breakdown.</p><button className="bg-accent text-onaccent px-5 py-3 rounded-xl font-bold" onClick={()=>navigate('/papers/900001/sets')}>Load sample paper</button></div></section></main>;
+  return <main className="min-h-screen bg-page text-fg page-frame py-10"><section className="space-y-5"><h1 className="text-3xl font-black">Upload Paper</h1><div className="bg-card border border-fg/10 p-6 rounded-2xl space-y-4"><h2 className="m-0 text-xl font-bold text-fg">Try the sample paper</h2><p className="text-muted">This demo uses ten built-in arithmetic questions. No file is uploaded or extracted. Real-file processing is not part of this login-free demo.</p><p className="text-sm text-muted">Open the sample, review or edit questions, choose the sample shift, take a timed mock test, then inspect the score and answer breakdown.</p><button className="bg-accent text-onaccent px-5 py-3 rounded-xl font-bold" onClick={()=>navigate('/papers/900001/sets')}>Load sample paper</button></div></section></main>;
 }
 function DemoAccountNotice() {
-  return <main className="min-h-screen bg-page text-fg px-4 py-10"><section className="max-w-xl mx-auto bg-card border border-fg/10 rounded-2xl p-6 space-y-4"><h1 className="text-3xl font-black">No account needed</h1><p className="text-muted">You are exploring sample mode. It never signs in to or changes a real account.</p><Link className="inline-block bg-accent text-onaccent px-4 py-3 rounded-xl font-bold" to="/dashboard">Explore sample papers</Link></section></main>;
+  return <main className="min-h-screen bg-page text-fg page-frame py-10"><section className="bg-card border border-fg/10 rounded-2xl p-6 space-y-4"><h1 className="text-3xl font-black">No account needed</h1><p className="text-muted">You are exploring sample mode. It never signs in to or changes a real account.</p><Link className="inline-block bg-accent text-onaccent px-4 py-3 rounded-xl font-bold" to="/dashboard">Explore sample papers</Link></section></main>;
 }
 function App() {
  return <BrowserRouter basename={DEMO_MODE ? '/demo' : undefined}>
@@ -44,6 +45,7 @@ function App() {
     <Route path="/papers/:paperId/sets" element={<PaperSetPicker/>}/><Route path="/papers/:id/review" element={<PaperReview/>}/>
     <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/history" element={<History/>}/>
    </> : <Route element={<ProtectedRoute/>}>
+    <Route path="/profile" element={<Profile/>}/>
     <Route path="/battle" element={<Battle/>}/><Route path="/battle/:code" element={<Battle/>}/>
     <Route path="/dashboard" element={<Dashboard/>}/><Route path="/upload" element={<Upload/>}/>
     <Route path="/papers/:paperId/sets" element={<PaperSetPicker/>}/><Route path="/papers/:id/review" element={<PaperReview/>}/>

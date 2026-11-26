@@ -117,11 +117,12 @@ export default function Navbar() {
 
   const initial = (user?.email?.[0] ?? 'U').toUpperCase();
 
+  const showMobileNavigation = !!token && !location.pathname.startsWith('/test/');
   return (
     <>
       {/* Slim top bar: menu icon + logo on the left, theme toggle on the right */}
       <nav className="sticky top-0 z-50 bg-nav/95 backdrop-blur border-b border-deeptext shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="page-frame">
           <div className="flex items-center justify-between gap-3 min-h-16 py-2.5">
             <div className="flex items-center gap-3">
               <button
@@ -129,7 +130,7 @@ export default function Navbar() {
                 aria-label={menuOpen ? 'Close menu' : 'Open menu'}
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((open) => !open)}
-                className="!p-0 w-9 h-9 !rounded-lg !bg-transparent border border-invfg/30 text-invfg hover:!bg-invfg/10 hover:border-accent hover:text-accent flex items-center justify-center transition-colors"
+                className="!p-0 w-11 h-11 !rounded-lg !bg-transparent border border-invfg/30 text-invfg hover:!bg-invfg/10 hover:border-accent hover:text-accent flex items-center justify-center transition-colors"
               >
                 {menuOpen ? <CloseIcon className="w-5 h-5" /> : <MenuIcon className="w-5 h-5" />}
               </button>
@@ -166,6 +167,26 @@ export default function Navbar() {
         </div>
       </nav>
 
+      {showMobileNavigation && (
+        <>
+          <nav aria-label="Main navigation" className="mobile-navigation sm:hidden">
+            {[
+              { to: '/dashboard', label: 'Home', Icon: DashboardIcon },
+              { to: '/upload', label: 'Upload', Icon: RegisterIcon },
+              { to: '/history', label: 'History', Icon: HistoryIcon },
+              { to: '/battle', label: 'Battle', Icon: SwordsIcon },
+            ].map(({ to, label, Icon }) => (
+              <NavLink key={to} to={to} className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold ${isActive ? 'bg-accent/15 text-deeptext' : 'text-muted'}`
+              }>
+                <Icon className="w-5 h-5" />
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+        </>
+      )}
+
       {/* Backdrop */}
       {menuOpen && (
         <div
@@ -181,6 +202,7 @@ export default function Navbar() {
           menuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-hidden={!menuOpen}
+        {...(!menuOpen ? { inert: '' } : {})}
       >
         <div className="flex items-center justify-between gap-3 px-4 min-h-16 py-2.5 border-b border-invfg/10">
           <Link to="/" className="flex items-center gap-2 group">
@@ -193,7 +215,7 @@ export default function Navbar() {
             type="button"
             aria-label="Close menu"
             onClick={() => setMenuOpen(false)}
-            className="!p-0 w-9 h-9 !rounded-lg !bg-transparent border border-invfg/30 text-invfg hover:!bg-invfg/10 flex items-center justify-center"
+            className="!p-0 w-11 h-11 !rounded-lg !bg-transparent border border-invfg/30 text-invfg hover:!bg-invfg/10 flex items-center justify-center"
           >
             <CloseIcon className="w-5 h-5" />
           </button>
@@ -204,7 +226,7 @@ export default function Navbar() {
             <>
               {user && (
                 <div className="flex items-center gap-3 px-4 py-2.5 mb-2 rounded-xl bg-invfg/5">
-                  <div className="w-9 h-9 rounded-full bg-accent/15 border border-accent/40 text-accent flex items-center justify-center text-sm font-extrabold">
+                  <div className="w-11 h-11 rounded-full bg-accent/15 border border-accent/40 text-accent flex items-center justify-center text-sm font-extrabold">
                     {initial}
                   </div>
                   <span className="text-invfg/70 text-sm font-medium truncate">{user.email}</span>
@@ -217,6 +239,10 @@ export default function Navbar() {
               <NavLink className={drawerLinkClass} to="/dashboard">
                 <DashboardIcon className="w-5 h-5" />
                 Dashboard
+              </NavLink>
+              <NavLink className={drawerLinkClass} to="/profile">
+                <RegisterIcon className="w-5 h-5" />
+                Profile settings
               </NavLink>
               <NavLink className={drawerLinkClass} to="/history">
                 <HistoryIcon className="w-5 h-5" />

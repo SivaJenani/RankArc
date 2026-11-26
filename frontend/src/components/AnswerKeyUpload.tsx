@@ -33,7 +33,7 @@ export default function AnswerKeyUpload({ paperId }: { paperId: number }) {
   };
   return <section className="bg-card border border-fg/10 rounded-2xl p-5 mb-6 space-y-3 text-fg" aria-label="Separate answer key">
     <h2 className="text-lg font-bold">Upload answer key</h2>
-    <p className="text-sm text-muted">No answers in the paper? Upload your own key. Use question-number and letter pairs, such as "1 B". PDF, DOCX, TXT, CSV, PNG or JPG; max 5 MB. Scanned keys use local OCR and need careful review. Multiple sets with repeated numbers must be split first.</p>
+    <p className="text-sm text-muted">Upload a separate answer key. Use question-number and letter pairs, such as "1 B". PDF, DOCX, TXT, CSV, PNG or JPG; max 5 MB and 300 PDF pages. Scanned keys use local OCR and need careful review. Multiple sets with repeated numbers must be split first.</p>
     <input aria-label="Answer key file" type="file" accept=".pdf,.docx,.txt,.csv,.png,.jpg,.jpeg" className="block w-full min-w-0 text-sm" disabled={busy} onChange={e => { setFile(e.target.files?.[0] || null); setPreview(null); setConfirmed(false); setError(''); }} />
     <button type="button" disabled={!file || busy} onClick={readKey} className="px-4 py-2 bg-accent text-onaccent font-bold rounded-xl disabled:opacity-50">{busy ? 'Working…' : 'Read key & review mapping'}</button>
     {error && <p role="alert" className="text-red-500 text-sm break-words">{error}</p>}

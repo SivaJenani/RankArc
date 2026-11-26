@@ -43,8 +43,8 @@ export default function History() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-page px-4 py-8">
-      <div className="max-w-5xl mx-auto">
+    <div className="min-h-screen bg-page page-frame py-8">
+      <div className="w-full">
         <div className="mb-8">
           <h1 className="text-3xl font-black text-fg tracking-tight">Test History</h1>
           <p className="text-muted mt-1 font-medium">All your past mock test attempts</p>
@@ -106,11 +106,11 @@ export default function History() {
                         </td>
                         <td className="px-5 py-4">
                           <span className="font-bold text-fg text-sm">
-                            {item.status !== "completed" ? "In progress" : item.score === null ? "Unscored practice" : `${correct} / ${item.total_questions}`}
+                            {item.status !== "completed" ? (item.status === "discontinued" ? "Discontinued" : "In progress") : item.score === null ? "Unscored practice" : `${correct} / ${item.total_questions}`}
                           </span>
                         </td>
                         <td className="px-5 py-4">
-                          {item.status !== "completed" ? <span className="text-sm text-muted">In progress</span> : item.score === null ? <span className="text-sm text-muted">Unscored</span> : <ScoreBadge percentage={pct} />}
+                          {item.status !== "completed" ? <span className="text-sm text-muted">{item.status === "discontinued" ? "Discontinued" : "In progress"}</span> : item.score === null ? <span className="text-sm text-muted">Unscored</span> : <ScoreBadge percentage={pct} />}
                         </td>
                         <td className="px-5 py-4">
                           <span className="text-sm text-muted">
@@ -159,18 +159,18 @@ export default function History() {
                 return (
                   <div key={item.id} className="bg-card/80 backdrop-blur border border-fg/10 rounded-2xl p-4 shadow-sm">
                     <div className="flex items-start justify-between gap-2 mb-3">
-                      <p className="font-bold text-fg text-sm flex-1">{item.paper_title}</p>
-                      {item.status !== "completed" ? <span className="text-sm text-muted">In progress</span> : item.score === null ? <span className="text-sm text-muted">Unscored</span> : <ScoreBadge percentage={pct} />}
+                      <p className="font-bold text-fg text-sm flex-1 min-w-0 break-words">{item.paper_title}</p>
+                      {item.status !== "completed" ? <span className="text-sm text-muted">{item.status === "discontinued" ? "Discontinued" : "In progress"}</span> : item.score === null ? <span className="text-sm text-muted">Unscored</span> : <ScoreBadge percentage={pct} />}
                     </div>
-                    <div className="flex items-center gap-4 text-sm text-muted">
-                      <span>{item.status !== "completed" ? "In progress" : item.score === null ? "Unscored practice" : `${correct}/${item.total_questions} correct`}</span>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
+                      <span>{item.status !== "completed" ? (item.status === "discontinued" ? "Discontinued" : "In progress") : item.score === null ? "Unscored practice" : `${correct}/${item.total_questions} correct`}</span>
                       {timeTaken > 0 && <span>{formatDuration(timeTaken)}</span>}
                       <span>{item.submitted_at ? formatDate(item.submitted_at) : formatDate(item.started_at)}</span>
                     </div>
                     {item.status === 'completed' && (
                       <Link
                         to={`/results/${item.id}`}
-                        className="inline-block mt-3 text-sm font-black text-deeptext hover:text-accent"
+                        className="inline-flex items-center min-h-11 mt-3 text-sm font-black text-deeptext hover:text-accent"
                       >
                         View Result →
                       </Link>

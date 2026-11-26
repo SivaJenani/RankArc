@@ -1,10 +1,14 @@
+import MathText from '../components/MathText';
+import { questionLanguageText, splitQuestionLanguages, type QuestionLanguage } from '../utils/questionLanguage';
+import QuestionContent, { matchingChoice } from '../components/QuestionContent';
 import PrivateImage from '../components/PrivateImage';
 import { useEffect, useRef, useState, Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useTestStore, TEST_STORAGE_KEY } from '../store/testStore';
-import { submitAttempt } from '../api/attempts';
+import { DEMO_MODE } from '../api/demo';
+import { discontinueAttempt, getAttemptQuestions, submitAttempt } from '../api/attempts';
 import Timer from '../components/Timer';
 import QuestionPalette from '../components/QuestionPalette';
 
@@ -61,11 +65,21 @@ function TestScreenInner() {
   const { attemptId } = useParams<{ attemptId: string }>();
   const navigate = useNavigate();
   const {
-    questions, answers, currentIndex, timeLeft, isSubmitting, attemptId: storeAttemptId,
+    questions, answers, currentIndex, timeLeft, isSubmitting, isPaused, setPaused, attemptId: storeAttemptId,
     setAnswer, setCurrentIndex, tickTimer, addTimeSpent, setSubmitting, resetTest,
   } = useTestStore();
 
+  const [language, setLanguage] = useState<QuestionLanguage>('both');
+  const languageQuestion = questions[currentIndex];
+  const bilingualParts = [
+    languageQuestion?.text ?? '',
+    ...(languageQuestion?.options.map(option => option.text) ?? []),
+    ...questions.flatMap(question => [question.text, ...question.options.map(option => option.text)]),
+  ].map(splitQuestionLanguages).find(parts => parts !== null);
+  const secondLanguageName = bilingualParts?.[1].match(/[\u0b80-\u0bff]/) ? 'Tamil' : 'Hindi';
+
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showDiscontinue, setShowDiscontinue] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loadedImageSrc, setLoadedImageSrc] = useState<string | null>(null);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
@@ -74,6 +88,11 @@ function TestScreenInner() {
   const autoSubmittedRef = useRef(false);
 
   const numId = Number(attemptId);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [currentIndex, attemptId]);
+
 
   // Restore from sessionStorage if store is empty (page refresh)
   useEffect(() => {
@@ -91,6 +110,7 @@ function TestScreenInner() {
               attemptId: state.attemptId,
               timeSpent: state.timeSpent || {},
               isSubmitting: false,
+              isPaused: state.isPaused ?? false,
             });
           }
         } catch {
@@ -100,20 +120,33 @@ function TestScreenInner() {
     }
   }, [numId, questions.length]);
 
+  // An open attempt can still have the previous scan-only wording cached.
+  const hasQuestions = questions.length > 0;
+  useEffect(() => {
+    if (DEMO_MODE || !hasQuestions || numId !== storeAttemptId) return;
+    let active = true;
+    getAttemptQuestions(numId).then(updated => {
+      if (active && useTestStore.getState().attemptId === numId) {
+        useTestStore.setState({ questions: updated });
+      }
+    }).catch(() => { /* Keep the cached attempt available offline. */ });
+    return () => { active = false; };
+  }, [hasQuestions, numId, storeAttemptId]);
+
   // Timer countdown
   useEffect(() => {
-    if (questions.length === 0) return;
+    if (questions.length === 0 || isPaused || isSubmitting) return;
     timerRef.current = setInterval(() => {
       tickTimer();
     }, 1000);
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [questions.length, tickTimer]);
+  }, [questions.length, tickTimer, isPaused, isSubmitting]);
 
   // Auto-submit when time hits 0
   useEffect(() => {
-    if (timeLeft === 0 && questions.length > 0 && !autoSubmittedRef.current && !isSubmitting) {
+    if (timeLeft === 0 && questions.length > 0 && !isPaused && !autoSubmittedRef.current && !isSubmitting) {
       autoSubmittedRef.current = true;
       if (timerRef.current) clearInterval(timerRef.current);
       toast('Time is up! Submitting your test…', { icon: '⏰' });
@@ -124,6 +157,7 @@ function TestScreenInner() {
 
   // Track time spent per question
   useEffect(() => {
+    if (isPaused || isSubmitting) return;
     questionStartRef.current = Date.now();
     return () => {
       const spent = Math.floor((Date.now() - questionStartRef.current) / 1000);
@@ -131,16 +165,30 @@ function TestScreenInner() {
         addTimeSpent(questions[currentIndex].id, spent);
       }
     };
-  }, [currentIndex, questions, addTimeSpent]);
+  }, [currentIndex, questions, addTimeSpent, isPaused, isSubmitting]);
+
+  const handleDiscontinue = async () => {
+    if (useTestStore.getState().isSubmitting) return;
+    setSubmitting(true);
+    try {
+      await discontinueAttempt(numId);
+      resetTest();
+      navigate('/history');
+      toast.success('Test discontinued');
+    } catch (err: any) {
+      setSubmitting(false);
+      toast.error(err?.response?.data?.detail || 'Could not discontinue the test. Please try again.');
+    }
+  };
 
   const handleOptionSelect = (optionId: number) => {
-    if (isSubmitting || (currentQuestion?.image_url && loadedImageSrc !== currentQuestion.image_url)) return;
+    if (isPaused || isSubmitting || (currentQuestion?.image_url && loadedImageSrc !== currentQuestion.image_url)) return;
     const qId = questions[currentIndex]?.id;
     if (qId) setAnswer(qId, optionId);
   };
 
   const handleSubmit = async (auto = false) => {
-    if (isSubmitting) return;
+    if (useTestStore.getState().isSubmitting || isPaused) return;
     setSubmitting(true);
     if (timerRef.current) clearInterval(timerRef.current);
 
@@ -191,10 +239,10 @@ function TestScreenInner() {
   return (
     <div className="min-h-screen bg-page flex flex-col">
       {/* Top bar */}
-      <div className="relative z-40 bg-nav border-b border-deeptext">
-        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
+      <div className="sticky top-16 z-30 bg-nav border-b border-deeptext">
+        <div className="page-frame min-h-14 py-2 grid grid-cols-[1fr_auto] gap-2 sm:flex sm:items-center sm:justify-between sm:gap-4">
           <div className="flex items-center gap-3">
-            <span className="text-invfg font-bold text-sm">
+            <span className="text-invfg font-bold text-sm whitespace-nowrap">
               Q {currentIndex + 1} / {questions.length}
             </span>
             <span className="hidden sm:block text-subtle text-xs">
@@ -204,23 +252,28 @@ function TestScreenInner() {
 
           <Timer timeLeft={timeLeft} />
 
-          <div className="flex items-center gap-2">
+          <div className="col-span-2 flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            <button disabled={isSubmitting || timeLeft === 0} onClick={() => { setPaused(!isPaused); setSidebarOpen(false); setZoomImage(null); setShowConfirm(false); }} className="px-3 py-1.5 rounded-lg border border-accent text-accent text-sm font-bold disabled:opacity-50">{isPaused ? 'Resume' : 'Pause'}</button>
+            <button disabled={isSubmitting} onClick={() => setShowDiscontinue(true)} className="px-3 py-1.5 rounded-lg border border-invfg/30 text-invfg text-sm font-bold disabled:opacity-50">Discontinue</button>
             {/* Mobile palette toggle */}
             <button
               onClick={() => setSidebarOpen((v) => !v)}
-              className="lg:hidden p-2 rounded-lg bg-deep text-accent hover:bg-deep/80 transition-colors"
+              aria-label="Open question palette"
+              disabled={isPaused || isSubmitting}
+              className="lg:hidden flex items-center gap-2 px-3 py-2 rounded-lg bg-deep text-accent hover:bg-deep/80 transition-colors"
               title="Question palette"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                   d="M4 6h16M4 12h16M4 18h7" />
               </svg>
+              <span className="sm:hidden text-xs font-semibold">Questions</span>
             </button>
 
             <button
               onClick={() => setShowConfirm(true)}
-              disabled={isSubmitting}
-              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-lg transition-colors disabled:opacity-50"
+              disabled={isSubmitting || isPaused}
+              className="whitespace-nowrap px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-lg transition-colors disabled:opacity-50"
             >
               Submit
             </button>
@@ -228,18 +281,41 @@ function TestScreenInner() {
         </div>
       </div>
 
-      <div className="flex flex-1 max-w-7xl mx-auto w-full px-4 py-6 gap-6">
+      {isPaused ? (
+        <section className="mx-auto my-12 max-w-md rounded-2xl bg-card border border-accent/40 p-8 text-center space-y-4" aria-label="Paused test">
+          <h1 className="text-2xl font-bold text-fg">Test paused</h1>
+          <p className="text-muted">Your answers and remaining time are saved in this tab. Resume when you are ready.</p>
+          <button autoFocus disabled={isSubmitting} onClick={() => setPaused(false)} className="bg-accent text-onaccent rounded-xl px-6 py-3 font-bold">Resume test</button>
+        </section>
+      ) : <div className="flex flex-1 page-frame py-4 sm:py-6 gap-6 pb-24 sm:pb-6">
         {/* Question area */}
         <div className="flex-1 min-w-0">
-          <div className="bg-card/80 backdrop-blur border border-fg/10 rounded-2xl p-6 mb-4 shadow-sm">
+          <div className="bg-card/80 backdrop-blur border border-fg/10 rounded-2xl p-3 sm:p-6 mb-4 shadow-sm">
+            {bilingualParts && (
+              <fieldset className="grid grid-cols-3 gap-1 mb-4 min-w-0">
+                <legend className="text-sm font-semibold mb-2">Question language</legend>
+                {(['both', 'first', 'second'] as const).map(value => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={language === value}
+                    onClick={() => setLanguage(value)}
+                    className={`px-2 py-2 whitespace-nowrap rounded-lg border text-sm font-semibold ${language === value ? 'bg-accent text-onaccent border-accent' : 'border-fg/20 text-fg'}`}
+                  >
+                    {value === 'both' ? 'Both' : value === 'first' ? 'English' : secondLanguageName}
+                  </button>
+                ))}
+                {currentQuestion.image_url && <p className="col-span-3 text-xs text-muted">Source images display their original languages.</p>}
+              </fieldset>
+            )}
             {/* Question header */}
-            <div className="flex items-start gap-3 mb-5">
+            <div className="flex flex-col sm:flex-row items-start gap-2 sm:gap-3 mb-5">
               <span className="shrink-0 w-8 h-8 bg-accent text-onaccent rounded-lg text-sm font-bold flex items-center justify-center">
                 {currentIndex + 1}
               </span>
-              <p className="text-fg font-medium leading-relaxed flex-1">
-                {currentQuestion.text}
-              </p>
+              <div className="text-fg min-w-0 font-medium leading-relaxed flex-1">
+                <QuestionContent text={questionLanguageText(currentQuestion.text, language)} />
+              </div>
             </div>
 
             {/* Question Diagram / Image if present */}
@@ -270,7 +346,7 @@ function TestScreenInner() {
 
             {/* Options */}
             {currentQuestion.image_url && loadedImageSrc !== currentQuestion.image_url && <p className="text-sm text-muted mb-3">Wait for the original question to load before choosing an answer.</p>}
-            <div className="space-y-3 ml-11">
+            <div className="space-y-3 sm:ml-11">
               {currentQuestion.options.map((opt, i) => {
                 const isSelected = selectedOptionId === opt.id;
                 return (
@@ -289,7 +365,7 @@ function TestScreenInner() {
                     }`}>
                       {opt.label || String.fromCharCode(65 + i)}
                     </span>
-                    <span className="text-sm text-fg font-medium flex-1">{opt.text}</span>
+                    <span className="text-base text-fg font-medium flex-1 min-w-0 break-words"><MathText text={matchingChoice(currentQuestion.text, questionLanguageText(opt.text, language))} /></span>
                     {isSelected && (
                       <svg className="w-4 h-4 text-accent shrink-0" fill="currentColor" viewBox="0 0 20 20">
                         <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
@@ -302,7 +378,7 @@ function TestScreenInner() {
           </div>
 
           {/* Navigation */}
-          <div className="flex items-center justify-between gap-3">
+          <div className="test-navigation flex items-center justify-between gap-2 sm:gap-3">
             <button
               onClick={() => setCurrentIndex(Math.max(0, currentIndex - 1))}
               disabled={currentIndex === 0 || isSubmitting}
@@ -311,7 +387,7 @@ function TestScreenInner() {
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
-              Previous
+              <span className="sm:hidden">Prev</span><span className="hidden sm:inline">Previous</span>
             </button>
 
             <button
@@ -374,14 +450,29 @@ function TestScreenInner() {
         </div>
       </div>
 
+      }
+
+      {showDiscontinue && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4" role="dialog" aria-modal="true" aria-labelledby="discontinue-title">
+          <div className="bg-card border border-fg/20 rounded-2xl p-6 max-w-sm space-y-4">
+            <h2 id="discontinue-title" className="text-xl font-bold text-fg">Discontinue this test?</h2>
+            <p className="text-sm text-muted">This ends the attempt without a score. You can start a new test from My Papers.</p>
+            <div className="flex gap-3">
+              <button autoFocus disabled={isSubmitting} onClick={() => setShowDiscontinue(false)} className="border border-fg/20 text-fg rounded-xl px-4 py-2">Keep test</button>
+              <button disabled={isSubmitting} onClick={handleDiscontinue} className="bg-red-600 text-white rounded-xl px-4 py-2 font-bold">{isSubmitting ? 'Ending test…' : 'Discontinue'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Sidebar Drawer */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setSidebarOpen(false)} />
-          <div className="absolute right-0 top-0 bottom-0 w-72 bg-page shadow-2xl p-4 overflow-y-auto">
+          <div className="absolute right-0 top-0 bottom-0 w-80 max-w-[90vw] bg-page shadow-2xl p-4 overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-fg">Question Palette</h3>
-              <button onClick={() => setSidebarOpen(false)} className="p-1 rounded-lg hover:bg-nav/10">
+              <button aria-label="Close question palette" onClick={() => setSidebarOpen(false)} className="p-1 rounded-lg hover:bg-nav/10">
                 <svg className="w-5 h-5 text-fg" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -409,7 +500,7 @@ function TestScreenInner() {
       {showConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
           <div className="absolute inset-0 bg-black/60" onClick={() => setShowConfirm(false)} />
-          <div className="relative bg-card rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-fg/10">
+          <div className="relative bg-card rounded-2xl p-6 max-w-sm w-full max-h-[85dvh] overflow-y-auto shadow-2xl border border-fg/10">
             <h2 className="text-xl font-black text-fg mb-2">Submit Test?</h2>
             <p className="text-muted text-sm mb-1">
               Answered: <strong className="text-fg">{answeredCount}</strong> / {questions.length}

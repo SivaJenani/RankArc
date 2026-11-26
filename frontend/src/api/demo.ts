@@ -44,11 +44,15 @@ export const demoAdapter: AxiosAdapter = async config => {
     save();return response({attempt_id:id,paper_id:paperId,started_at,total_questions:10,duration_seconds:600,questions:state.questions.map(q=>({...q,correct_option_id:null,explanation:null,options:q.options.map((o:any)=>({...o,is_correct:false}))}))},201);
   }
   if(path==='/api/attempts/history') return response([...state.attempts].reverse().map(({answers,snapshot,...a})=>a));
-  const attemptMatch=path.match(/^\/api\/attempts\/(\d+)\/(submit|result)$/);
+  const attemptMatch=path.match(/^\/api\/attempts\/(\d+)\/(submit|result|discontinue)$/);
   if(attemptMatch) {
     const a=state.attempts.find(a=>a.id===Number(attemptMatch[1])); if(!a)return fail('No sample attempt here yet. Start a sample test from My Papers.');
+    if(attemptMatch[2]==='discontinue' && method==='post') {
+      if(a.status==='completed') return fail('This sample attempt has already ended.',409);
+      a.status='discontinued';save();return response({id:a.id,status:a.status});
+    }
     if(attemptMatch[2]==='submit' && method==='post') {
-      if(a.status==='completed')return fail('This sample attempt is already submitted.',409);
+      if(a.status!=='in_progress')return fail('This sample attempt has already ended.',409);
       a.answers=a.snapshot.map((q:any)=>{const answer=payload.answers?.find((x:any)=>x.question_id===q.id);const selected=answer?.selected_option_id??null;return {question_id:q.id,question_number:q.question_number,question_text:q.question_text,image_url:null,options:q.options,correct_option_id:q.correct_option_id,selected_option_id:selected,is_correct:selected===null?null:selected===q.correct_option_id,explanation:q.explanation,time_spent:answer?.time_spent_seconds||0};});
       a.score=a.answers.filter((x:any)=>x.is_correct).length/10*100;a.status='completed';a.submitted_at=new Date().toISOString();save();return response({id:a.id,status:a.status});
     }

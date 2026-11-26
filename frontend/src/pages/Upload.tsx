@@ -3,12 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import UploadZone from '../components/UploadZone';
 import { uploadPaper, getPaperStatus } from '../api/papers';
+import { getProfile } from '../api/profile';
 
 const STUCK_TIMEOUT_MS = 300_000; // 45s without progress = stuck
 
 export default function Upload() {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
+  const [examType, setExamType] = useState('');
+  const [customExam, setCustomExam] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [loadedBytes, setLoadedBytes] = useState(0);
@@ -19,15 +22,25 @@ export default function Upload() {
   const [processingProgress, setProcessingProgress] = useState(10);
   const [processingStep, setProcessingStep] = useState('Initializing paper parser…');
   const [stuckError, setStuckError] = useState<string | null>(null);
+  const [examValidation, setExamValidation] = useState<{ selected_exam: string; detected_exam: string | null; probable: boolean } | null>(null);
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastProgressRef = useRef<number>(0);
   const lastProgressTimeRef = useRef<number>(Date.now());
   const navigate = useNavigate();
 
+  useEffect(() => {
+    getProfile().then((profile) => {
+      if (!profile.exam) return;
+      setExamType((current) => current || (['TNPSC', 'SSC', 'UPSC'].includes(profile.exam) ? profile.exam : 'Other'));
+      setCustomExam((current) => current || profile.exam);
+    }).catch(() => { /* The exam can still be selected manually. */ });
+  }, []);
+
   const resetToUploadForm = useCallback(() => {
     if (intervalRef.current) clearInterval(intervalRef.current);
     setPaperId(null);
+    setExamValidation(null);
     setPollingStatus(null);
     setProcessingProgress(10);
     setProcessingStep('Initializing paper parser…');
@@ -75,6 +88,7 @@ export default function Upload() {
         } else if (res.status === 'failed') {
           clearInterval(intervalRef.current!);
           const errMsg = res.step || 'Processing failed. Please try uploading again.';
+          setExamValidation(res.exam_validation || null);
           setStuckError(errMsg);
           toast.error(errMsg);
         }
@@ -113,6 +127,8 @@ export default function Upload() {
       const paper = await uploadPaper(
         file,
         title.trim(),
+        examType,
+        customExam.trim(),
         (pct, loaded, total) => {
           setUploadProgress(pct);
           setLoadedBytes(loaded);
@@ -135,6 +151,9 @@ export default function Upload() {
 
   if (pollingStatus) {
     const isFailed = pollingStatus === 'failed' || !!stuckError;
+    const failureTitle = examValidation
+      ? (examValidation.detected_exam ? 'Exam selection mismatch' : 'Check your exam selection')
+      : 'Processing Failed';
 
     return (
       <div className="min-h-screen bg-page flex items-center justify-center px-4">
@@ -153,26 +172,26 @@ export default function Upload() {
           </div>
 
           <h2 className="text-2xl font-black text-fg">
-            {isFailed ? 'Processing Failed' : 'Processing Exam Paper…'}
+            {isFailed ? failureTitle : 'Processing Exam Paper…'}
           </h2>
           <p className="text-muted mt-1 text-sm font-medium">
             {isFailed
-              ? 'Something went wrong during processing.'
+              ? (examValidation ? 'Please check the paper and your selected exam.' : 'Something went wrong during processing.')
               : 'Extracting exam sections, questions, and options'}
           </p>
 
           {/* Progress card */}
-          <div className="mt-6 bg-card/95 border border-fg/10 rounded-3xl p-6 shadow-xl space-y-4">
+          <div className="mt-6 bg-card/95 border border-fg/10 rounded-3xl p-4 sm:p-6 shadow-xl space-y-4">
             {isFailed ? (
               <>
-                <p className="text-sm text-red-600 font-semibold text-left leading-relaxed">
+                <p className="text-sm text-fg font-semibold text-left leading-relaxed" role="alert">
                   {stuckError || 'Processing failed. Please try uploading again.'}
                 </p>
                 <button
                   onClick={resetToUploadForm}
                   className="w-full py-3 bg-accent hover:bg-accenth text-onaccent font-black rounded-xl transition-all shadow-md"
                 >
-                  ← Try Again
+                  {examValidation ? 'Change exam or paper' : '← Try Again'}
                 </button>
               </>
             ) : (
@@ -206,14 +225,14 @@ export default function Upload() {
   }
 
   return (
-    <div className="min-h-screen bg-page px-4 py-8">
-      <div className="max-w-xl mx-auto">
+    <div className="min-h-screen bg-page page-frame py-8">
+      <div className="w-full">
         <div className="mb-8">
           <h1 className="text-3xl font-black text-fg tracking-tight">Upload Paper</h1>
           <p className="text-muted mt-1 font-medium">Upload a PDF or DOCX of your exam paper</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-card/80 backdrop-blur border border-fg/10 rounded-3xl p-6 shadow-sm space-y-6">
+        <form onSubmit={handleSubmit} className="bg-card/80 backdrop-blur border border-fg/10 rounded-3xl p-4 sm:p-6 shadow-sm space-y-6">
           {/* Title */}
           <div>
             <label className="block text-sm font-bold text-fg mb-1.5">
@@ -249,9 +268,45 @@ export default function Upload() {
             />
           </div>
 
+          <div>
+            <label htmlFor="exam-type" className="block text-sm font-bold text-fg mb-1.5">
+              Which exam is this paper for?
+            </label>
+            <select
+              id="exam-type"
+              value={examType}
+              onChange={(event) => setExamType(event.target.value)}
+              required
+              disabled={uploading}
+              className="w-full px-4 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+            >
+              <option value="">Select an exam</option>
+              {['TNPSC', 'SSC', 'UPSC', 'Other'].map((exam) => (
+                <option key={exam} value={exam}>{exam}</option>
+              ))}
+            </select>
+            {examType === 'Other' && (
+              <div className="mt-4">
+                <label htmlFor="custom-exam" className="block text-sm font-bold text-fg mb-1.5">Exam name</label>
+                <input
+                  id="custom-exam"
+                  value={customExam}
+                  onChange={(event) => setCustomExam(event.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  disabled={uploading}
+                  placeholder="Enter the exam name printed on the paper"
+                  className="w-full px-4 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+                />
+              </div>
+            )}
+            <p className="mt-2 text-sm text-muted">The exam name must appear in the paper's heading. Papers that do not match your selection will be rejected.</p>
+          </div>
+
           <button
             type="submit"
-            disabled={uploading || !file}
+            disabled={uploading || !file || !examType || (examType === 'Other' && customExam.trim().length < 2)}
             className="w-full py-3.5 bg-accent hover:bg-accenth text-onaccent font-black rounded-xl transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {uploading ? (

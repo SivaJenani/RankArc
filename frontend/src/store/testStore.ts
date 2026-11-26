@@ -11,6 +11,7 @@ interface TestState {
   timeLeft: number; // seconds remaining
   attemptId: number | null;
   isSubmitting: boolean;
+  isPaused: boolean;
 }
 
 interface TestActions {
@@ -20,6 +21,7 @@ interface TestActions {
   tickTimer: () => void;
   addTimeSpent: (questionId: number, seconds: number) => void;
   setSubmitting: (val: boolean) => void;
+  setPaused: (val: boolean) => void;
   resetTest: () => void;
 }
 
@@ -31,6 +33,7 @@ const initialState: TestState = {
   timeLeft: 0,
   attemptId: null,
   isSubmitting: false,
+  isPaused: false,
 };
 
 export const useTestStore = create<TestState & TestActions>((set) => ({
@@ -41,7 +44,7 @@ export const useTestStore = create<TestState & TestActions>((set) => ({
     questions.forEach((q) => {
       answers[q.id] = null;
     });
-    const state = { attemptId, questions, answers, timeSpent: {}, currentIndex: 0, timeLeft: durationSeconds, isSubmitting: false };
+    const state = { attemptId, questions, answers, timeSpent: {}, currentIndex: 0, timeLeft: durationSeconds, isSubmitting: false, isPaused: false };
     set(state);
     // Persist to sessionStorage for refresh resilience
     sessionStorage.setItem(TEST_STORAGE_KEY, JSON.stringify(state));
@@ -49,6 +52,7 @@ export const useTestStore = create<TestState & TestActions>((set) => ({
 
   setAnswer: (questionId, optionId) =>
     set((state) => {
+      if (state.isPaused || state.isSubmitting) return state;
       const updated = { ...state.answers, [questionId]: optionId };
       return { answers: updated };
     }),
@@ -57,6 +61,7 @@ export const useTestStore = create<TestState & TestActions>((set) => ({
 
   tickTimer: () =>
     set((state) => {
+      if (state.isPaused || state.isSubmitting) return state;
       const newTime = Math.max(0, state.timeLeft - 1);
       return { timeLeft: newTime };
     }),
@@ -70,6 +75,7 @@ export const useTestStore = create<TestState & TestActions>((set) => ({
     })),
 
   setSubmitting: (val) => set({ isSubmitting: val }),
+  setPaused: (val) => set({ isPaused: val }),
 
   resetTest: () => {
     sessionStorage.removeItem(TEST_STORAGE_KEY);

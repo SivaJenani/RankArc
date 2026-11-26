@@ -83,11 +83,19 @@ export default function PaperSetPicker() {
   const categories = meta.categories || [];
 
   return (
-    <div className="min-h-screen bg-page text-fg px-4 py-10 font-sans">
-      <div className="max-w-4xl mx-auto space-y-6">
+    <div className="min-h-screen bg-page text-fg page-frame py-10 font-sans">
+      <div className="w-full space-y-6">
 
         {/* Paper title & banner */}
-        <div className="bg-nav text-invfg rounded-3xl p-6 md:p-8 border-2 border-deeptext shadow-2xl relative overflow-hidden">
+        {meta.syllabus_review && (
+          <section className="bg-card border border-accent/40 rounded-2xl p-5 space-y-3">
+            <h2 className="text-xl font-bold">Syllabus topic review</h2>
+            <p className="text-sm text-muted">{meta.syllabus_review.exam} · {meta.syllabus_review.filename} · {meta.syllabus_review.questions_checked} questions checked</p>
+            <p className="text-sm text-muted">These keyword matches help you review topic coverage. Questions using different wording may be missed. Confirm coverage against your official syllabus.</p>
+            {meta.syllabus_review.matched_topics.length ? <ul className="space-y-2">{meta.syllabus_review.matched_topics.map((match) => <li key={match.topic} className="text-sm">{match.topic} — {match.question_count} matching questions</li>)}</ul> : <p>No topic keyword matches were found. Review this paper manually against your syllabus.</p>}
+          </section>
+        )}
+        <div className="bg-nav text-invfg rounded-3xl p-4 sm:p-6 md:p-8 border-2 border-deeptext shadow-2xl relative overflow-hidden">
           <div className="absolute top-0 right-0 w-64 h-64 bg-accent/10 rounded-full blur-3xl pointer-events-none" />
 
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -138,12 +146,12 @@ export default function PaperSetPicker() {
         {meta.warnings?.length ? <aside className="bg-card border border-accent rounded-2xl p-5 space-y-2" aria-label="Extraction notes"><h2 className="text-lg font-bold text-fg">Review this extraction</h2>{meta.warnings.map((warning, i) => <p key={i} className="text-sm text-fg">{warning}</p>)}</aside> : null}
         {/* 1. Category Topics & Distribution Summary Table */}
         {categories.length > 0 && (
-          <div className="bg-card rounded-3xl p-6 md:p-8 border border-fg/10 shadow-lg">
+          <div className="bg-card rounded-3xl p-4 sm:p-6 md:p-8 border border-fg/10 shadow-lg">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-lg font-black text-fg tracking-tight flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-accent" />
-                  1. Topic Categories & Question Distribution
+                <h2 className="m-0 text-lg font-black text-fg tracking-tight flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-accent" />
+                  Topic categories
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
                   Summarized section-wise structure across all papers in this document.
@@ -151,8 +159,29 @@ export default function PaperSetPicker() {
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-fg/10">
-              <table className="w-full text-left text-sm border-collapse">
+            <div className="sm:hidden space-y-3" aria-label="Topic categories">
+              {categories.map((cat, index) => (
+                <article key={index} className="rounded-xl border border-fg/10 p-3">
+                  <h3 className="font-bold text-fg leading-snug">{cat.name}</h3>
+                  <dl className="mt-3 space-y-2 text-sm">
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-muted">Questions</dt>
+                      <dd className="font-semibold whitespace-nowrap">{cat.q_start && cat.q_end ? `${cat.q_start}-${cat.q_end}` : 'See review'}</dd>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-muted">Total extracted</dt>
+                      <dd className="font-bold text-deeptext whitespace-nowrap">{cat.count}</dd>
+                    </div>
+                  </dl>
+                </article>
+              ))}
+              <div className="flex justify-between gap-3 rounded-xl bg-deep p-3 text-white text-sm font-bold">
+                <span>Total questions</span>
+                <span className="whitespace-nowrap">{categories.reduce((sum, cat) => sum + cat.count, 0)}</span>
+              </div>
+            </div>
+            <div className="hidden sm:block overflow-x-auto rounded-2xl border border-fg/10">
+              <table className="w-full min-w-[560px] text-left text-sm border-collapse">
                 <thead>
                   <tr className="bg-nav text-invfg">
                     <th className="py-3.5 px-4 font-black text-xs uppercase tracking-wider">Category Title</th>
@@ -205,12 +234,12 @@ export default function PaperSetPicker() {
         )}
 
         {/* 2. Exam Papers Identified & Shift Selection */}
-        <div className="bg-card rounded-3xl p-6 md:p-8 border border-fg/10 shadow-lg space-y-5">
+        <div className="bg-card rounded-3xl p-4 sm:p-6 md:p-8 border border-fg/10 shadow-lg space-y-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2 border-b border-fg/10">
             <div>
-              <h2 className="text-lg font-black text-fg tracking-tight flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent" />
-                2. Exam Papers Identified ({paperSetsCount} Shifts)
+              <h2 className="m-0 text-lg font-black text-fg tracking-tight flex items-center gap-2">
+                <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-accent" />
+                Choose a test ({paperSetsCount} shifts)
               </h2>
               <p className="text-sm font-bold text-deeptext mt-1">
                 Which exam shift would you like to take as your mock test?
@@ -227,9 +256,9 @@ export default function PaperSetPicker() {
             {meta.paper_sets.map((ps, i) => (
               <div
                 key={i}
-                className="flex flex-col justify-between p-5 rounded-2xl border-2 border-fg/10 bg-page/50 hover:border-accent hover:bg-accent/5 transition-all shadow-sm group"
+                className="flex flex-col justify-between p-3 sm:p-5 rounded-2xl border-2 border-fg/10 bg-page/50 hover:border-accent hover:bg-accent/5 transition-all shadow-sm group"
               >
-                <div className="flex items-start justify-between gap-3 mb-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-2xl bg-nav text-accent font-black flex items-center justify-center text-sm shadow-md shrink-0">
                       {i + 1}
@@ -248,14 +277,14 @@ export default function PaperSetPicker() {
                   </span>
                 </div>
 
-                <div className="pt-2 border-t border-fg/5 flex items-center justify-between">
+                <div className="pt-3 border-t border-fg/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <span className="text-xs text-muted font-semibold">
                     {meta.duration_minutes ? `⏱ ${meta.duration_minutes} min test` : '1 minute per question (default)'}
                   </span>
                   <button
                     onClick={() => handleStartSet(ps.label)}
                     disabled={starting !== null}
-                    className="px-5 py-2.5 bg-accent hover:bg-accenth text-onaccent font-black text-sm rounded-xl transition-all shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-wait flex items-center gap-2"
+                    className="w-full sm:w-auto justify-center px-5 py-2.5 bg-accent hover:bg-accenth text-onaccent font-black text-sm rounded-xl transition-all shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-wait flex items-center gap-2"
                   >
                     {starting === ps.label ? (
                       <>
@@ -282,13 +311,13 @@ export default function PaperSetPicker() {
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
           <button
             onClick={handleReview}
-            className="px-5 py-3 border-2 border-fg/20 hover:border-deeptext text-fg font-bold rounded-2xl transition-colors text-sm bg-card shadow-sm"
+            className="w-full sm:w-auto px-5 py-3 border-2 border-fg/20 hover:border-deeptext text-fg font-bold rounded-2xl transition-colors text-sm bg-card shadow-sm"
           >
             Review All Questions in Paper
           </button>
           <button
             onClick={() => navigate('/upload')}
-            className="px-5 py-3 border border-fg/15 hover:border-fg/30 text-muted font-semibold rounded-2xl transition-colors text-sm bg-card shadow-sm"
+            className="w-full sm:w-auto px-5 py-3 border border-fg/15 hover:border-fg/30 text-muted font-semibold rounded-2xl transition-colors text-sm bg-card shadow-sm"
           >
             Upload Another Paper
           </button>

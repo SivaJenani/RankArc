@@ -14,7 +14,7 @@ export default function Timer({ timeLeft }: Props) {
 
   return (
     <div
-      className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl font-mono font-bold text-lg border-2 transition-colors ${
+      className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-2 sm:px-4 py-2 rounded-xl font-mono font-bold text-base sm:text-lg border-2 transition-colors ${
         isWarning
           ? 'bg-red-50 border-red-500 text-red-600 animate-pulse'
           : 'bg-nav border-deeptext text-accent'

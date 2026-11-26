@@ -72,7 +72,24 @@ async def process_paper(paper_id, file_path, settings=None):
                 paper.status = PaperStatus.processing
                 await db.commit()
                 set_paper_progress(paper_id, 12, "Reading document locally")
+                selected_exam = json.loads(paper.meta or "{}").get("selected_exam")
+                detected_exam = None
+                if selected_exam:
+                    from app.services.exam_validation import validate_document_exam
+                    set_paper_progress(paper_id, 13, "Verifying the selected exam")
+                    detected_exam = await asyncio.to_thread(validate_document_exam, file_path, selected_exam)
                 meta, questions = await asyncio.to_thread(_read_document, file_path, paper_id, settings)
+                if selected_exam:
+                    meta.update(selected_exam=selected_exam, detected_exam=detected_exam)
+                    from app.models.profile import AspirantProfile
+                    from app.services.syllabus import evaluate_syllabus
+                    profile = await db.get(AspirantProfile, paper.owner_id)
+                    if profile and profile.exam.casefold() == selected_exam.casefold() and profile.syllabus_text:
+                        meta["syllabus_review"] = {
+                            **evaluate_syllabus(profile.syllabus_text, questions),
+                            "exam": profile.exam,
+                            "filename": profile.syllabus_filename,
+                        }
                 set_paper_progress(paper_id, 88, f"Saving {len(questions)} questions")
                 # All question writes and metadata commit together. No partial paper.
                 paper.meta = json.dumps(meta)
@@ -102,6 +119,11 @@ async def process_paper(paper_id, file_path, settings=None):
                 paper = await db.get(Paper, paper_id)
                 if paper:
                     paper.status = PaperStatus.failed
-                    paper.meta = json.dumps({"processing_error": reason})
+                    failure_meta = json.loads(paper.meta or "{}")
+                    failure_meta["processing_error"] = reason
+                    from app.services.exam_validation import ExamValidationError
+                    if isinstance(exc, ExamValidationError):
+                        failure_meta["exam_validation"] = exc.details
+                    paper.meta = json.dumps(failure_meta)
                     await db.commit()
                 set_paper_progress(paper_id, 0, reason)

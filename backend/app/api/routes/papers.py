@@ -70,11 +70,19 @@ async def upload_paper(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     title: str = Form(default=""),
+    exam_type: str = Form(...),
+    custom_exam: str = Form(default=""),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> PaperRead:
     """Upload a PDF or DOCX file, persist metadata, and trigger AI processing."""
     settings = get_settings()
+
+    if exam_type not in {"TNPSC", "SSC", "UPSC", "Other"}:
+        raise HTTPException(status_code=422, detail="Select TNPSC, SSC, UPSC or Other.")
+    selected_exam = custom_exam.strip() if exam_type == "Other" else exam_type
+    if not 2 <= len(selected_exam) <= 120:
+        raise HTTPException(status_code=422, detail="Enter an exam name between 2 and 120 characters.")
 
     ext = ""
     if file.filename:
@@ -110,6 +118,7 @@ async def upload_paper(
         filename=filename,
         file_path=file_path,
         status=PaperStatus.uploading,
+        meta=json.dumps({"selected_exam": selected_exam}),
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
@@ -168,6 +177,7 @@ async def get_paper_meta(
         "warnings": meta.get("warnings", []),
         "extraction_method": meta.get("extraction_method"),
         "unkeyed_questions": meta.get("unkeyed_questions", 0),
+        "syllabus_review": meta.get("syllabus_review"),
     }
 
 
@@ -193,6 +203,8 @@ async def get_questions(
     questions = result.scalars().all()
 
     out: list[QuestionRead] = []
+    from app.services.math_text import source_formatter
+    format_text = source_formatter(paper.file_path)
     for q in questions:
         options_result = await db.execute(
             select(Option).where(Option.question_id == q.id).order_by(Option.label)
@@ -201,13 +213,13 @@ async def get_questions(
         out.append(QuestionRead.model_validate({
             "id": q.id,
             "question_number": q.question_number,
-            "question_text": q.question_text,
+            "question_text": format_text(q.question_text),
             "question_type": q.question_type,
             "explanation": q.explanation,
             "correct_option_id": q.correct_option_id,
             "image_url": q.image_url,
             "paper_set": q.paper_set,
-            "options": opts,
+            "options": [{"id": o.id, "label": o.label, "option_text": format_text(o.option_text), "image_url": o.image_url, "is_correct": o.is_correct} for o in opts],
         }))
     return out
 
@@ -301,7 +313,9 @@ async def get_paper_status(
 
     if paper.status == "failed":
         meta = json.loads(paper.meta or "{}")
-        return {"status": "failed", "progress": 0, "step": meta.get("processing_error", "Processing failed. Please upload a valid PDF or DOCX.")}
+        return {"status": "failed", "progress": 0,
+                "step": meta.get("processing_error", "Processing failed. Please upload a valid PDF or DOCX."),
+                "exam_validation": meta.get("exam_validation")}
 
     mem_progress = progress_info.get("progress", 0)
     mem_step = progress_info.get("step", "")
@@ -349,16 +363,38 @@ async def get_question_asset(paper_id: int, filename: str,
 async def _key_snapshot(paper_id, db):
     result = await db.execute(select(Question).where(Question.paper_id == paper_id).order_by(Question.question_number, Question.id))
     qs = result.scalars().all()
-    snapshot, options = [], {}
+    snapshot = []
+    options = {q.id: [] for q in qs}
+    rows = await db.scalars(select(Option).join(Question).where(Question.paper_id == paper_id)
+                            .order_by(Option.question_id, Option.id))
+    for option in rows:
+        options[option.question_id].append(option)
     for q in qs:
-        opts = (await db.execute(select(Option).where(Option.question_id == q.id).order_by(Option.id))).scalars().all()
-        options[q.id] = opts
+        opts = options[q.id]
         snapshot.append({'id': q.id, 'number': q.question_number, 'text': q.question_text,
                          'labels': [o.label for o in opts], 'options': [(o.id, o.option_text) for o in opts],
                          'correct': q.correct_option_id})
     import hashlib
     fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
     return qs, options, snapshot, fingerprint
+
+
+@router.get('/{paper_id}/answer-key/review')
+async def review_paper_answers(paper_id: int, current_user: User = Depends(get_current_user),
+                               db: AsyncSession = Depends(get_db)):
+    paper = await _get_owned_paper(paper_id, current_user.id, db)
+    questions, options, _, fingerprint = await _key_snapshot(paper_id, db)
+    suggestions = json.loads(paper.meta or '{}').get('suggested_ticks', {})
+    rows = []
+    for question in questions:
+        choices = options[question.id]
+        rows.append({
+            'number': question.question_number, 'text': question.question_text,
+            'options': [{'label': o.label, 'text': o.option_text} for o in choices],
+            'saved': next((o.label for o in choices if o.id == question.correct_option_id), ''),
+            'tick': suggestions.get(str(question.question_number)),
+        })
+    return {'questions': rows, 'fingerprint': fingerprint}
 
 
 @router.post('/{paper_id}/answer-key/preview')
@@ -406,6 +442,7 @@ class ApplyKey(BaseModel):
     entries: list[KeyEntry] = Field(min_length=1, max_length=2000)
     fingerprint: str
     confirmed: bool
+    reviewed_paper: bool = False
 
 
 @router.post('/{paper_id}/answer-key/apply')
@@ -419,15 +456,16 @@ async def apply_answer_key(paper_id: int, payload: ApplyKey,
         raise HTTPException(409, 'The paper changed. Upload and review the key again.')
     from app.services.answer_keys import validate_mapping
     entries = [e.model_dump() for e in payload.entries]
-    errors = validate_mapping(entries, snapshot)
+    errors = validate_mapping(entries, snapshot, require_complete=not payload.reviewed_paper)
     if errors:
         raise HTTPException(422, '; '.join(errors))
     mapping = {e['number']: e['label'] for e in entries}
     meta = json.loads(paper.meta or '{}')
-    meta['unkeyed_questions'] = 0
+    meta['unkeyed_questions'] = len(qs) - len(mapping)
+    meta.pop('suggested_ticks', None)
     meta['warnings'] = [w for w in meta.get('warnings', []) if 'key' not in w.lower() and 'unscored' not in w.lower()]
-    meta['warnings'].append('Answers were mapped from a separately uploaded key and confirmed by the user. Check the source key if a result looks wrong.')
-    meta['answer_key_source'] = 'user-uploaded-and-confirmed'
+    meta['warnings'].append('The paper owner reviewed and confirmed the answer key.')
+    meta['answer_key_source'] = 'user-reviewed-paper' if payload.reviewed_paper else 'user-uploaded-and-confirmed'
     copy = Paper(owner_id=current_user.id, title=(paper.title[:175] + ' (keyed copy)'),
                  filename=paper.filename, file_path=paper.file_path, status=PaperStatus.ready, meta=json.dumps(meta))
     db.add(copy)
@@ -438,7 +476,7 @@ async def apply_answer_key(paper_id: int, payload: ApplyKey,
         db.add(newq); await db.flush()
         for o in options[q.id]:
             newo = Option(question_id=newq.id, label=o.label, option_text=o.option_text, image_url=o.image_url,
-                          is_correct=o.label == mapping[q.question_number])
+                          is_correct=o.label == mapping.get(q.question_number))
             db.add(newo); await db.flush()
             if newo.is_correct:
                 newq.correct_option_id = newo.id

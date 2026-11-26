@@ -55,8 +55,12 @@ const features = [
 function OutlineLine({ children }: { children: string }) {
   return (
     <span
-      className="block text-transparent"
-      style={{ WebkitTextStroke: '2px #5DD62C' }}
+      className="block font-bold tracking-[0.025em] text-transparent"
+      style={{
+        fontFamily: 'Arial, Helvetica, sans-serif',
+        WebkitTextStroke: '1.5px #5DD62C',
+        WebkitTextFillColor: 'transparent',
+      }}
     >
       {children}
     </span>
@@ -151,12 +155,12 @@ export default function Landing() {
 
         <TestScreenMock />
 
-        <div className="relative mx-auto flex min-h-[88vh] max-w-7xl flex-col justify-center px-6 pb-24 pt-14 lg:px-10">
+        <div className="relative page-frame flex min-h-[75svh] flex-col justify-center pb-24 pt-14">
           <p className="text-[11px] font-extrabold tracking-[0.28em] text-[#5DD62C]">
             {slide.kicker} · RANKARC
           </p>
 
-          <h1 className="mt-6 max-w-3xl text-5xl font-black leading-[0.95] tracking-tight sm:text-6xl xl:max-w-[62%] 2xl:text-7xl">
+          <h1 className="mt-6 max-w-3xl text-4xl font-black leading-[1.05] tracking-tight sm:text-6xl xl:max-w-[62%] 2xl:text-7xl">
             <span className="block">{slide.lines[0]}</span>
             <OutlineLine>{slide.lines[1]}</OutlineLine>
             <span className="block">{slide.lines[2]}</span>
@@ -189,7 +193,7 @@ export default function Landing() {
           </div>
 
           {/* sample stat */}
-          <div className="absolute bottom-8 left-6 right-6 flex items-center justify-end lg:left-10 lg:right-10">
+          <div className="absolute bottom-8 inset-x-4 sm:inset-x-6 flex items-center justify-end lg:inset-x-8">
             <span className="hidden text-[11px] font-bold tracking-[0.2em] text-[#5DD62C] sm:block">
               {slide.stat}
             </span>
@@ -198,7 +202,7 @@ export default function Landing() {
       </section>
 
       {/* FEATURES */}
-      <section id="features" className="mx-auto max-w-7xl px-6 py-20 lg:px-10 lg:py-28">
+      <section id="features" className="page-frame py-20 lg:py-28">
         <h2 className="text-4xl font-black leading-[0.95] tracking-tight sm:text-6xl">
           <span className="block">EVERYTHING YOU NEED</span>
           <OutlineLine>TO OUTRANK THE PAPER</OutlineLine>

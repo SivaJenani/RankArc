@@ -149,12 +149,14 @@ async def create(payload:CreateRoom, user=Depends(get_current_user), db:AsyncSes
         if not duration or not 60<=duration<=21600: raise HTTPException(422,'Choose a duration between 1 and 360 minutes.')
         qs=(await db.execute(select(Question).where(Question.paper_id==paper.id).order_by(Question.question_number))).scalars().all()
         if not qs or len(qs)>500: raise HTTPException(422,'Choose a paper with 1 to 500 questions.')
+        from app.services.math_text import source_formatter
+        format_text = source_formatter(paper.file_path)
         questions=[]; total_images=0
         for q in qs:
             opts=(await db.execute(select(Option).where(Option.question_id==q.id).order_by(Option.label))).scalars().all()
             if len(opts) not in (4,5) or [o.label for o in opts]!=list('ABCDE'[:len(opts)]):
                 raise HTTPException(422,'Review each question: battle supports A-D or A-E choices.')
-            item={'number':q.question_number,'text':q.question_text,'options':{o.label:o.option_text for o in opts},'answer':next((o.label for o in opts if o.id==q.correct_option_id),None)}
+            item={'number':q.question_number,'text':format_text(q.question_text),'options':{o.label:format_text(o.option_text) for o in opts},'answer':next((o.label for o in opts if o.id==q.correct_option_id),None)}
             if q.image_url:
                 match=re.fullmatch(r'/api/papers/([0-9]+)/assets/([A-Za-z0-9_.-]+)',q.image_url)
                 if not match: raise HTTPException(422,'Source image must be an owned private paper asset.')

@@ -34,10 +34,10 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-page flex items-center justify-center px-4">
-      <div className="w-full max-w-md">
+    <div className="page-frame bg-page py-8">
+      <div className="w-full grid gap-6 lg:grid-cols-2 lg:items-start">
         {/* Header */}
-        <div className="text-center mb-8">
+        <div className="text-center lg:text-left lg:pt-8">
           <div className="inline-flex items-center gap-2 mb-4">
             <div className="w-12 h-12 bg-nav rounded-2xl flex items-center justify-center font-black text-accent text-2xl border border-deeptext shadow-md">
               R
@@ -50,7 +50,7 @@ export default function Login() {
         {/* Card */}
         <form
           onSubmit={handleSubmit}
-          className="bg-card/90 backdrop-blur border border-fg/10 rounded-3xl p-8 shadow-xl space-y-5"
+          className="w-full sm:max-w-lg sm:mx-auto lg:ml-auto lg:mr-0 bg-card/90 backdrop-blur border border-fg/10 rounded-3xl p-4 sm:p-8 shadow-xl space-y-5"
         >
           <div>
             <label className="block text-sm font-bold text-fg mb-1.5">Email</label>

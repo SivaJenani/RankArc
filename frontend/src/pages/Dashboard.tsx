@@ -1,185 +1,112 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import toast from 'react-hot-toast';
+import { Link } from 'react-router-dom';
+import { getHistory } from '../api/attempts';
 import { getPapers } from '../api/papers';
-import type { Paper, PaperStatus } from '../types';
 import SkeletonCards from '../components/SkeletonCard';
+import type { AttemptHistory, Paper, PaperStatus } from '../types';
+import './dashboard.css';
 
-const STATUS_CONFIG: Record<PaperStatus, { label: string; classes: string }> = {
-  uploaded: { label: 'Uploaded', classes: 'bg-muted/20 text-fg' },
-  uploading: { label: 'Uploading', classes: 'bg-muted/20 text-fg' },
-  processing: { label: 'Processing', classes: 'bg-deep/15 text-deeptext' },
-  needs_review: { label: 'Ready', classes: 'bg-accent/20 text-deeptext' },
-  ready: { label: 'Ready', classes: 'bg-accent/20 text-deeptext' },
-  failed: { label: 'Failed', classes: 'bg-red-100 text-red-600' },
-  archived: { label: 'Archived', classes: 'bg-muted/20 text-muted' },
+const labels: Record<PaperStatus, string> = {
+  uploaded: 'Uploaded', uploading: 'Uploading', processing: 'Processing',
+  needs_review: 'Needs review', ready: 'Ready', failed: 'Failed', archived: 'Archived',
 };
-
-function StatusBadge({ status }: { status: PaperStatus }) {
-  const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.uploaded;
-  return (
-    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold ${cfg.classes}`}>
-      {status === 'processing' && (
-        <svg className="w-3 h-3 mr-1 animate-spin text-deeptext" fill="none" viewBox="0 0 24 24">
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-        </svg>
-      )}
-      {cfg.label}
-    </span>
-  );
-}
-
-function PaperCard({ paper }: { paper: Paper }) {
-  const navigate = useNavigate();
-  const date = new Date(paper.created_at).toLocaleDateString('en-IN', {
-    day: 'numeric', month: 'short', year: 'numeric',
-  });
-
-  return (
-    <div className="bg-card/80 backdrop-blur border border-fg/10 rounded-2xl p-5 hover:shadow-md transition-shadow flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
-          <h2 className="font-bold text-fg text-base truncate">{paper.title}</h2>
-          <p className="text-xs text-muted mt-1">{date}</p>
-        </div>
-        <StatusBadge status={paper.status} />
-      </div>
-
-      <div className="text-sm text-muted">
-        {paper.question_count > 0 ? (
-          <span className="font-semibold text-fg">{paper.question_count}</span>
-        ) : (
-          <span className="text-muted/60">—</span>
-        )}{' '}
-        question{paper.question_count !== 1 ? 's' : ''}
-      </div>
-
-      <div className="flex gap-2 mt-auto">
-        {(paper.status === 'ready' || paper.status === 'needs_review') ? (
-          <>
-            <button
-              onClick={() => navigate(`/papers/${paper.id}/sets`)}
-              className="flex-1 py-2 px-3 bg-accent hover:bg-accenth text-onaccent text-sm font-bold rounded-xl transition-colors"
-            >
-              Start Test
-            </button>
-            <Link
-              to={`/papers/${paper.id}/review`}
-              className="flex-1 py-2 px-3 border border-fg/20 hover:border-deeptext text-fg text-sm font-semibold rounded-xl transition-colors text-center"
-            >
-              View Questions
-            </Link>
-          </>
-        ) : paper.status === 'failed' ? (
-          <span className="text-sm text-red-500 font-medium">Processing failed</span>
-        ) : (
-          <span className="text-sm text-muted">
-            {paper.status === 'processing' ? 'Processing your paper…' : 'Waiting to process'}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
+const playable = (paper: Paper) => paper.status === 'ready' || paper.status === 'needs_review';
+const date = (value: string) => new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
 export default function Dashboard() {
-  const [papers, setPapers] = useState<Paper[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [papers, setPapers] = useState<Paper[] | null>(null);
+  const [attempts, setAttempts] = useState<AttemptHistory[] | null>(null);
+  const [paperError, setPaperError] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
-  const fetchPapers = async (silent = false) => {
-    if (!silent) setLoading(true);
-    else setRefreshing(true);
-    try {
-      const data = await getPapers();
-      setPapers(data);
-    } catch {
-      toast.error('Failed to load papers.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      try {
+        const data = await getPapers();
+        if (!active) return;
+        setPapers([...data].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
+        setPaperError(false);
+        if (data.some(p => ['processing', 'uploaded', 'uploading'].includes(p.status))) {
+          timer = setTimeout(load, 5000);
+        }
+      } catch {
+        if (active) setPaperError(true);
+      } finally {
+        if (active) setRefreshing(false);
+      }
     }
-  };
+    setRefreshing(true);
+    load();
+    return () => { active = false; clearTimeout(timer); };
+  }, [refresh]);
 
   useEffect(() => {
-    fetchPapers();
-  }, []);
+    let active = true;
+    getHistory().then(data => {
+      if (active) {
+        setAttempts(data.filter(a => a.submitted_at).sort((a, b) => Date.parse(b.submitted_at!) - Date.parse(a.submitted_at!)));
+        setHistoryError(false);
+      }
+    }).catch(() => { if (active) setHistoryError(true); });
+    return () => { active = false; };
+  }, [refresh]);
 
-  // Auto-poll while any paper is processing
-  useEffect(() => {
-    const hasProcessing = papers.some(
-      (p) => p.status === 'processing' || p.status === 'uploaded' || p.status === 'uploading'
-    );
-    if (!hasProcessing) return;
-    const timer = setInterval(() => fetchPapers(true), 5000);
-    return () => clearInterval(timer);
-  }, [papers]);
+  const next = papers?.find(playable);
+  const scores = attempts?.flatMap(a => a.score !== null && a.total_questions > 0 ? [Math.round(100 * a.score / a.total_questions)] : []);
+  const metrics = [
+    ['Papers uploaded', papers?.length], ['Tests completed', attempts?.length],
+    ['Best score', scores?.length ? Math.max(...scores) + '%' : null],
+  ];
 
   return (
-    <div className="min-h-screen bg-page px-4 py-8">
-      <div className="max-w-5xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-black text-fg tracking-tight">My Papers</h1>
-            <p className="text-muted mt-1">Upload exam papers and take timed mock tests</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => fetchPapers(true)}
-              disabled={refreshing}
-              className="p-2.5 border border-fg/20 rounded-xl hover:border-deeptext transition-colors disabled:opacity-50"
-              title="Refresh"
-            >
-              <svg
-                className={`w-4 h-4 text-fg ${refreshing ? 'animate-spin' : ''}`}
-                fill="none" stroke="currentColor" viewBox="0 0 24 24"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
-            </button>
-            <Link
-              to="/upload"
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-accent hover:bg-accenth text-onaccent font-bold rounded-xl transition-colors text-sm"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              Upload Paper
-            </Link>
-          </div>
+    <main className="practice-dashboard page-frame py-8 sm:py-10">
+      <header className="flex flex-wrap justify-between items-center gap-3 mb-6">
+        <h1>Practice dashboard</h1>
+        <span className="text-xs font-semibold text-muted">{new Date().toLocaleDateString('en-IN', {weekday:'long', day:'numeric', month:'long'})}</span>
+      </header>
+      <section className="practice-banner">
+        <div className="track-art" aria-hidden="true">{Array.from({length: 7}, (_, i) => <i key={i} style={{inset: i * 13}} />)}</div>
+        <div className="relative max-w-lg">
+          <p className="text-xs font-bold uppercase tracking-widest text-accent mb-3">Your next session</p>
+          <h2>{next ? 'Start a mock test' : 'Build your practice library'}</h2>
+          <p className="text-sm text-white/80 mt-3">{next ? next.title : 'Upload an exam paper to create your own timed mock test.'}</p>
+          <Link className="practice-action mt-5" to={next ? '/papers/' + next.id + '/sets' : '/upload'}>{next ? 'Choose test set' : 'Upload a paper'} <span aria-hidden="true">→</span></Link>
         </div>
-
-        {/* Content */}
-        {loading ? (
-          <SkeletonCards count={3} />
-        ) : papers.length === 0 ? (
-          <div className="text-center py-24">
-            <div className="w-20 h-20 mx-auto mb-5 bg-nav/5 rounded-3xl flex items-center justify-center">
-              <svg className="w-10 h-10 text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                  d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
+      </section>
+      <dl className="practice-metrics">
+        {metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}
+      </dl>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] items-start">
+        <section className="practice-panel">
+          <header><h2>Paper library</h2><Link to="/upload" className="practice-link">+ Upload paper</Link></header>
+          {paperError && <p className="practice-note" role="alert">Couldn’t refresh your papers.</p>}
+          {papers === null && !paperError && <SkeletonCards count={1} />}
+          {papers?.length === 0 && <p className="practice-note">Your uploaded papers will appear here.</p>}
+          {papers?.map(p => <article className="practice-row" key={p.id}>
+            <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
+              <div className="min-w-0"><h3 className="font-bold break-words">{p.title}</h3><p className="text-xs text-muted mt-1">{date(p.created_at)} · {p.question_count} questions</p></div>
+              <span className={'practice-status ' + (playable(p) ? 'text-deeptext bg-accent/15' : 'text-muted bg-muted/10')}>{labels[p.status]}</span>
             </div>
-            <h2 className="text-xl font-bold text-fg">No papers yet</h2>
-            <p className="text-muted mt-2 mb-6">Upload your first exam paper to get started</p>
-            <Link
-              to="/upload"
-              className="inline-flex items-center gap-2 px-5 py-3 bg-accent text-onaccent font-bold rounded-xl hover:bg-accenth transition-colors"
-            >
-              Upload Paper
-            </Link>
-          </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {papers.map((paper) => (
-              <PaperCard key={paper.id} paper={paper} />
-            ))}
-          </div>
-        )}
+            {playable(p) && <div className="flex flex-wrap gap-5 mt-4 text-sm font-semibold">
+              <Link className="practice-link" to={'/papers/' + p.id + '/sets'}>Start test →</Link>
+              <Link className="hover:underline" to={'/papers/' + p.id + '/review'}>View questions</Link>
+            </div>}
+          </article>)}
+          <footer><button disabled={refreshing} onClick={() => setRefresh(r => r + 1)}>{refreshing ? 'Refreshing…' : '↻ Refresh dashboard'}</button></footer>
+        </section>
+        <section className="practice-panel">
+          <header><h2>Recent results</h2><Link to="/history" className="practice-link">History →</Link></header>
+          {historyError ? <p role="alert" className="practice-note">Couldn’t refresh your test results.</p> : attempts === null ? <p className="practice-note">Loading results…</p> : attempts.length === 0 ? <p className="practice-note">Finish a mock test to see your score here.</p> : null}
+          {attempts?.slice(0, 3).map(a => <Link className="practice-row flex flex-wrap justify-between items-center gap-3 hover:bg-fg/5" key={a.id} to={'/results/' + a.id}>
+            <div className="min-w-0"><p className="font-semibold break-words">{a.paper_title}</p><p className="text-xs text-muted mt-1">{date(a.submitted_at!)}</p></div>
+            <strong className="text-deeptext whitespace-nowrap">{a.score ?? '—'} / {a.total_questions}</strong>
+          </Link>)}
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

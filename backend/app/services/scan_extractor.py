@@ -1,9 +1,9 @@
-"""Image-first scan extraction: OCR finds boundaries, pixels preserve the question."""
+"""Extract selectable question text and retain source illustrations when needed."""
 import logging
 import os
 import re
 import uuid
-from collections import defaultdict
+from app.services.scan_text import KEY, needs_visual, center, clean_words, phrase, read_choices, hide_printed_answers
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -13,7 +13,7 @@ os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
 def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
     import fitz
-    import pytesseract
+    from app.services.ocr import pytesseract
     from PIL import Image
     output = Path(upload_dir) / "questions"
     output.mkdir(parents=True, exist_ok=True)
@@ -22,6 +22,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
     duration = None
     title = "Scanned paper"
     ocr_pages = []
+    ticks = {}
     with fitz.open(pdf_path) as doc:
         if doc.needs_pass:
             raise ValueError("Upload an unlocked PDF.")
@@ -34,7 +35,8 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
             image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
             # Searchable graphics PDFs retain their native text coordinates, avoiding
             # OCR damage. Scanned pages use the same boundary/crop pipeline.
-            native = page.get_text("words", sort=True)
+            from app.services.math_text import pdf_words
+            native = pdf_words(page)
             native_text = " ".join(w[4] for w in native)
             if len(re.sub(r"\s", "", native_text)) >= 40 and "\ufffd" not in native_text:
                 scale_x, scale_y = image.width / page.rect.width, image.height / page.rect.height
@@ -44,11 +46,21 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
             else:
                 try:
                     data = pytesseract.image_to_data(image, config="--psm 6", output_type=pytesseract.Output.DICT, timeout=90)
+                except pytesseract.TesseractNotFoundError as exc:
+                    raise ValueError("Scanned PDFs require Tesseract OCR. Install Tesseract on the backend and restart it.") from exc
                 except Exception as exc:
                     raise ValueError(f"Page {pno + 1} could not be read with local OCR. Upload a clearer scan or searchable PDF.") from exc
                 words = [(data["text"][i].strip(), data["left"][i], data["top"][i], data["width"][i], data["height"][i], float(data["conf"][i]))
                          for i in range(len(data["text"])) if data["text"][i].strip()]
             text = " ".join(w[0] for w in words)
+            if pno == 0 and re.search(r"instructions.*backside of this booklet", text, re.I):
+                last=doc[-1].get_pixmap(matrix=fitz.Matrix(2.5,2.5),alpha=False)
+                cover=Image.frombytes("RGB",(last.width,last.height),last.samples)
+                instructions=pytesseract.image_to_string(cover,config="--psm 6",timeout=90)
+                if re.search(r"Tamil Eligibility",instructions,re.I) and re.search(r"General Studies",instructions,re.I):
+                    from app.services.tamil_booklet import extract_tamil_booklet
+                    return extract_tamil_booklet(doc,instructions,paper_id,output,progress)
+                continue
             if pno == 0:
                 if re.search(r"duration\s*:?\s*three\s*hours", text, re.I):
                     duration = 180
@@ -59,10 +71,24 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
             if re.search(r"important\s+instructions|space\s+for\s+rough\s+work", text, re.I):
                 ocr_pages.append({"page": pno + 1, "questions": 0, "skipped": "instructions/rough work"})
                 continue
+            # Prefer the printed numbering style over bare numeric values in
+            # matrices and answer choices. Those values are not question starts.
+            numbered_prefix = re.compile(r"[^\w\d]*(\d{1,4})[.,:)]")
+            has_numbered_prefix = any(
+                (match := numbered_prefix.fullmatch(word))
+                and int(match[1]) == expected
+                and confidence >= 20 and x < image.width * .15
+                for word, x, y, w, h, confidence in words
+            )
             candidates = []
             for word, x, y, w, h, confidence in words:
-                match = re.fullmatch(r"[^\w\d]*(\d{1,4})[.,:)]*", word)
-                if match and confidence >= 20 and x < image.width * .15 and y < image.height * .91:
+                match = (numbered_prefix.fullmatch(word) if has_numbered_prefix
+                         else re.fullmatch(r"[^\w\d]*(\d{1,4})[.,:)]*", word))
+                inside_line = any(
+                    other[1] < x and abs(center(other) - (y + h / 2)) < min(other[4], h) * .5
+                    for other in words
+                )
+                if match and not inside_line and confidence >= 20 and x < image.width * .15 and y < image.height * .91:
                     number = int(match[1])
                     if number == expected:
                         candidates.append((number, y, h))
@@ -75,37 +101,73 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
                 ocr_pages.append({"page": pno + 1, "questions": 0, "skipped": "no numbered questions"})
                 continue
             # A shared passage before the page's first question accompanies every crop.
-            preamble = None
             first_y = candidates[0][1]
-            leading = " ".join(w[0] for w in words if w[2] < first_y)
-            if first_y > image.height * .22 and re.search(r"read\b.*\b(?:passage|poem|extract|following)", leading, re.I):
-                preamble = image.crop((0, max(0, min(w[2] for w in words) - 12), image.width, first_y - 12))
+            preceding = [w for w in words if center(w) < first_y - 12]
+            leading = phrase(clean_words(preceding)) if preceding else ""
+            if not re.search(r"read\b.*\b(?:passage|poem|extract|following)", leading, re.I):
+                leading = ""
+            scale = image.height / page.rect.height
+            graphics = [drawing["rect"] for drawing in page.get_drawings()]
+            graphics.extend(info["bbox"] for info in page.get_image_info())
             for i, (number, y, height) in enumerate(candidates):
                 end = candidates[i + 1][1] - 12 if i + 1 < len(candidates) else image.height
-                crop = image.crop((0, max(0, y - 12), image.width, end))
-                if preamble is not None:
-                    combined = Image.new("RGB", (image.width, preamble.height + crop.height + 20), "white")
-                    combined.paste(preamble, (0, 0)); combined.paste(crop, (0, preamble.height + 20))
-                    crop = combined
-                crop.thumbnail((1500, 4000))
-                filename = uuid.uuid4().hex + ".png"
-                crop.save(output / filename, optimize=True)
-                segment = " ".join(w[0] for w in words if y - 5 <= w[2] < end)
-                labels = set(re.findall(r"(?:\(([A-E])\)|\b([A-E])[.)])", segment))
-                labels = {label for pair in labels for label in pair if label}
-                # A-E exams often have marked/overwritten letters. An explicit E or
-                # the printed 'Answer not known' fifth choice establishes five options.
-                if not ("D" in labels or "E" in labels or re.search(r"answer\s+not\s+known", segment, re.I)):
-                    raise ValueError(f"Could not verify the option count for question {number}. Upload a clearer scan.")
-                key_match = re.search(r"\b(?:correct\s+answer|answer|ans)\s*[:.=-]\s*\(?([A-E])\)?\b", segment, re.I)
+                segment = [w for w in words if y-12 <= center(w) < end]
+                source_question = False
+                try:
+                    stem, choices, tick = read_choices(segment, number, image)
+                except ValueError as exc:
+                    # Formula glyphs can be positioned above/below their labels.
+                    # Preserve the complete source when all choices are explicit.
+                    labels = [w[0] for w in segment if re.fullmatch(r"\([A-E]\)", w[0])]
+                    if str(exc) != f"Could not read all the text for question {number}." or labels not in (
+                        ["(A)", "(B)", "(C)", "(D)"],
+                        ["(A)", "(B)", "(C)", "(D)", "(E)"],
+                    ):
+                        raise
+                    source_question = True
+                    stem = "Read the question and answer choices in the source image."
+                    choices = [f"Option {label} in the source image" for label in labels]
+                    tick = None
+                if tick:
+                    ticks[str(number)] = tick
+                key_match = KEY.search(phrase(segment))
                 key = key_match[1].upper() if key_match else None
-                count = 5 if "E" in labels or re.search(r"answer\s+not\s+known", segment, re.I) else 4
+                # Exclude full-page scan backgrounds. A local figure in a
+                # searchable PDF can be identified directly by its bounds.
+                rects = [fitz.Rect(r) for r in graphics]
+                figures = [r for r in rects if r.width > 10 and r.height > 10
+                           and y-12 <= scale*r.y0 and scale*r.y1 <= end
+                           and r.height < page.rect.height * .85]
+                image_url = None
+                # Fraction bars and radicals may be vector strokes omitted from
+                # PDF text. Preserve the complete expression instead of flattened numbers.
+                formula_strokes = any(
+                    y - 12 <= scale * rect.y0 and scale * rect.y1 <= end
+                    and rect.width > 2 and rect.height < 10
+                    for rect in rects
+                )
+                if formula_strokes:
+                    source_question = True
+                    stem = "Read the question and answer choices in the source image."
+                    choices = [f"Option ({chr(65 + index)}) in the source image" for index in range(len(choices))]
+                if source_question or figures or needs_visual(stem):
+                    clean_image = hide_printed_answers(image, segment)
+                    if figures and not source_question:
+                        rect = fitz.Rect(figures[0])
+                        for part in figures[1:]:
+                            rect |= part
+                        crop = clean_image.crop(tuple(round(v*scale) for v in rect))
+                    else:
+                        crop = clean_image.crop((0, max(0,y-12), image.width, end))
+                    crop.thumbnail((1500, 4000))
+                    filename = uuid.uuid4().hex + ".png"
+                    crop.save(output / filename, optimize=True)
+                    image_url = f"/api/papers/{paper_id}/assets/{filename}"
                 all_questions.append({"question_number": number,
-                    "question_text": f"Question {number} (original scan). Enlarge the image to read the wording and all options.",
-                    "question_type": "mcq", "paper_set": "Paper 1",
-                    "image_url": f"/api/papers/{paper_id}/assets/{filename}",
-                    "options": [{"label": chr(65 + j), "option_text": f"{chr(65 + j)} - see original scan", "is_correct": chr(65 + j) == key} for j in range(count)],
-                    "explanation": None})
+                    "question_text": (leading + "\n\n" + stem) if leading else stem,
+                    "question_type": "mcq", "paper_set": "Paper 1", "image_url": image_url,
+                    "options": [{"label": chr(65+j), "option_text": value, "is_correct": chr(65+j) == key}
+                                for j,value in enumerate(choices)], "explanation": None})
             ocr_pages.append({"page": pno + 1, "questions": len(candidates)})
         if not all_questions:
             raise ValueError("No safely numbered questions located in this scan. Upload a clearer or searchable PDF.")
@@ -113,8 +175,8 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
     meta = {"exam_title": title, "paper_sets": [{"label": "Paper 1", "q_count": n}],
             "categories": [{"name": "Scanned questions", "count": n, "q_start": 1, "q_end": n}],
             "duration_minutes": duration, "unkeyed_questions": sum(not any(o["is_correct"] for o in q["options"]) for q in all_questions),
-            "extraction_method": "local-tesseract-source-crops", "source_pages": ocr_pages,
-            "warnings": ["Scan mode preserves original wording, tables and diagrams as images. Check every boundary and option count in Review.",
+            "extraction_method": "local-text-with-figures", "source_pages": ocr_pages, "suggested_ticks": ticks,
+            "warnings": ["Review the extracted wording and choices for OCR errors. Tables and diagrams may include a source image.",
                          "Any visible source marks remain in the image and may reveal answers. Use a clean unmarked paper for a realistic test.",
-                         "Only explicit printed Answer/Ans labels are read as keys. Check them in Review. Unkeyed questions are unscored; handwritten marks are never a key."]}
+                         "Only explicit printed Answer/Ans labels are read as keys. Check them in Review. Unkeyed questions are unscored; review any suggested ticks before using them for scoring."]}
     return meta, all_questions

@@ -4,8 +4,10 @@ from app.models.marking_scheme import MarkingScheme
 from app.models.paper import Paper, PaperStatus
 from app.models.question import Option, Question
 from app.models.user import User
+from app.models.profile import AspirantProfile
 
 __all__ = [
+    "AspirantProfile",
     "Attempt",
     "AttemptAnswer",
     "Exam",

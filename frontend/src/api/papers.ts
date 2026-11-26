@@ -23,6 +23,7 @@ function mapQuestion(raw: any): Question {
 }
 
 export interface PaperStatusResponse {
+  exam_validation?: { selected_exam: string; detected_exam: string | null; probable: boolean };
   status: string;
   progress: number;
   step: string;
@@ -36,11 +37,15 @@ export const getPapers = async (): Promise<Paper[]> => {
 export const uploadPaper = async (
   file: File,
   title: string,
+  examType: string,
+  customExam: string,
   onProgress?: (percent: number, loaded: number, total: number) => void
 ): Promise<Paper> => {
   const formData = new FormData();
   formData.append('file', file);
   formData.append('title', title);
+  formData.append('exam_type', examType);
+  formData.append('custom_exam', customExam);
   const { data } = await client.post<Paper>('/api/papers/upload', formData, {
     onUploadProgress: (progressEvent) => {
       const total = progressEvent.total || file.size;

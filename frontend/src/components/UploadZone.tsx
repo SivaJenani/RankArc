@@ -77,7 +77,7 @@ export default function UploadZone({
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={`
-          relative border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all
+          relative border-2 border-dashed rounded-2xl p-4 sm:p-10 text-center cursor-pointer transition-all
           ${dragging ? 'border-accent bg-accent/10' : 'border-fg/25 hover:border-accent hover:bg-accent/5 bg-card/70'}
           ${uploading ? 'pointer-events-none opacity-70' : ''}
         `}
@@ -100,15 +100,15 @@ export default function UploadZone({
 
         {selectedFile ? (
           <div>
-            <p className="font-semibold text-fg">{selectedFile.name}</p>
+            <p className="font-semibold text-fg break-all">{selectedFile.name}</p>
             <p className="text-sm text-muted mt-1">
               {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
             </p>
           </div>
         ) : (
           <div>
-            <p className="font-semibold text-fg">Drop your file here</p>
-            <p className="text-sm text-muted mt-1">or click to browse</p>
+            <p className="font-semibold text-fg">Choose your exam paper</p>
+            <p className="text-sm text-muted mt-1">Tap to browse or drop a file</p>
             <p className="text-xs text-deeptext font-semibold mt-2">PDF or DOCX · Max {MAX_SIZE_MB}MB</p>
           </div>
         )}

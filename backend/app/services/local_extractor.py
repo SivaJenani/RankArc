@@ -23,6 +23,12 @@ def parse_block(number: int, body: str) -> dict | None:
     end = min([m.start() for m in (answer_match, explanation_match) if m] or [len(body)])
     body = body[:end].strip()
     matches = list(OPTION.finditer(body))
+    # Lowercase row labels inside paired lists belong to the stem.
+    if re.search(r"\(a\).*?\b1[.)]\s+.*?\(b\).*?\b2[.)]\s+", body, re.S):
+        for index, marker in enumerate(matches):
+            if marker.group().strip() in {"(A)", "A.", "A)"}:
+                matches = matches[index:]
+                break
     # Require an A,B,... or (1),(2),... sequence. Reject ambiguous repeated labels.
     if len(matches) < 2 or [label(m.group(1) or m.group(2)) for m in matches] != list("ABCDE"[:len(matches)]):
         return None

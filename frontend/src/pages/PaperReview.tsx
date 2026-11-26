@@ -1,4 +1,6 @@
-import AnswerKeyUpload from '../components/AnswerKeyUpload';
+import MathText from '../components/MathText';
+import QuestionContent, { matchingChoice } from '../components/QuestionContent';
+import MarkedAnswers from '../components/MarkedAnswers';
 import { DEMO_MODE } from '../api/demo';
 import PrivateImage from '../components/PrivateImage';
 import { useEffect, useState } from 'react';
@@ -63,7 +65,7 @@ function QuestionEditor({
   };
 
   return (
-    <div className="bg-card/80 backdrop-blur border border-fg/10 rounded-2xl p-5 space-y-4 shadow-sm">
+    <div className="bg-card/80 backdrop-blur border border-fg/10 rounded-2xl p-3 sm:p-5 space-y-4 shadow-sm">
       {/* Question header */}
       <div className="flex items-start justify-between gap-3">
         <span className="shrink-0 w-7 h-7 bg-accent text-onaccent rounded-lg text-xs font-bold flex items-center justify-center">
@@ -77,7 +79,7 @@ function QuestionEditor({
             className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-accent bg-card text-fg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-accent min-h-[80px] resize-y"
           />
         ) : (
-          <p className="flex-1 text-fg font-medium text-sm leading-relaxed">{question.text}</p>
+          <div className="flex-1 min-w-0 text-fg font-medium text-base leading-relaxed"><QuestionContent text={question.text} /></div>
         )}
 
         {!editing && (
@@ -96,7 +98,7 @@ function QuestionEditor({
 
       {/* Question Diagram / Image if present */}
       {question.image_url && (
-        <div className="mb-4 ml-10 p-3 bg-card rounded-2xl border-2 border-fg/10 max-w-2xl shadow-sm">
+        <div className="mb-4 sm:ml-10 p-3 bg-card rounded-2xl border-2 border-fg/10 max-w-2xl shadow-sm">
           <div>
             <PrivateImage
               src={question.image_url}
@@ -109,7 +111,7 @@ function QuestionEditor({
       )}
 
       {/* Options */}
-      <div className="grid gap-2 ml-10">
+      <div className="grid gap-2 sm:ml-10">
         {(editing ? edit.options : question.options).map((opt, oi) => {
           const isCorrect = editing
             ? opt.id === edit.correct_option_id
@@ -144,7 +146,7 @@ function QuestionEditor({
                   className="flex-1 min-w-0 w-full text-sm bg-transparent border-none focus:outline-none text-fg font-medium"
                 />
               ) : (
-                <span className="flex-1 text-sm text-fg font-medium">{opt.text}</span>
+                <span className="flex-1 text-sm text-fg font-medium"><MathText text={matchingChoice(question.text, opt.text)} /></span>
               )}
 
               {editing && (
@@ -172,7 +174,7 @@ function QuestionEditor({
 
       {/* Edit actions */}
       {editing && (
-        <div className="flex gap-2 ml-10">
+        <div className="flex gap-2 sm:ml-10">
           <button
             onClick={handleSave}
             disabled={saving}
@@ -235,8 +237,8 @@ export default function PaperReview() {
     : questions.filter((q) => q.paper_set === selectedShift);
 
   return (
-    <div className="min-h-screen bg-page px-4 py-8">
-      <div className="max-w-3xl mx-auto">
+    <div className="min-h-screen bg-page page-frame py-8">
+      <div className="w-full">
         {/* Header */}
         <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
           <div>
@@ -249,14 +251,14 @@ export default function PaperReview() {
             <button
               onClick={handleStartTest}
               disabled={starting}
-              className="inline-flex items-center gap-2 px-5 py-3 bg-accent hover:bg-accenth text-onaccent font-bold rounded-xl transition-colors disabled:opacity-50"
+              className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-5 py-3 bg-accent hover:bg-accenth text-onaccent font-bold rounded-xl transition-colors disabled:opacity-50"
             >
               Choose Shift to Test →
             </button>
           )}
         </div>
 
-        {!loading && questions.length > 0 && !DEMO_MODE && <AnswerKeyUpload key={paperId} paperId={paperId} />}
+        {!loading && questions.length > 0 && !DEMO_MODE && <MarkedAnswers key={paperId} paperId={paperId} />}
 
         {/* Shift Filter Tabs if multi-shift */}
         {distinctShifts.length > 1 && (
@@ -296,7 +298,7 @@ export default function PaperReview() {
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="bg-card/50 rounded-2xl p-5 animate-pulse space-y-3">
                 <div className="h-4 bg-nav/10 rounded w-3/4" />
-                <div className="space-y-2 ml-10">
+                <div className="space-y-2 sm:ml-10">
                   {[1, 2, 3, 4].map((j) => (
                     <div key={j} className="h-10 bg-nav/10 rounded-xl" />
                   ))}
@@ -326,7 +328,7 @@ export default function PaperReview() {
             <button
               onClick={handleStartTest}
               disabled={starting}
-              className="inline-flex items-center gap-2 px-8 py-4 bg-accent hover:bg-accenth text-onaccent font-bold text-lg rounded-xl transition-colors disabled:opacity-50"
+              className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-8 py-4 bg-accent hover:bg-accenth text-onaccent font-bold text-lg rounded-xl transition-colors disabled:opacity-50"
             >
               {starting ? 'Starting…' : 'Start Test →'}
             </button>

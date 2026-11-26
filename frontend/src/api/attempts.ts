@@ -55,6 +55,11 @@ export const startAttempt = async (paperId: number, paperSet?: string): Promise<
   };
 };
 
+export const getAttemptQuestions = async (attemptId: number) => {
+  const { data } = await client.get<any[]>(`/api/attempts/${attemptId}/questions`);
+  return data.map(mapQuestion);
+};
+
 export const submitAttempt = async (
   attemptId: number,
   answers: AnswerPayload[]
@@ -74,4 +79,8 @@ export const getResult = async (attemptId: number): Promise<AttemptResult> => {
 export const getHistory = async (): Promise<AttemptHistory[]> => {
   const { data } = await client.get<AttemptHistory[]>('/api/attempts/history');
   return data;
+};
+
+export const discontinueAttempt = async (attemptId: number): Promise<void> => {
+  await client.post(`/api/attempts/${attemptId}/discontinue`);
 };

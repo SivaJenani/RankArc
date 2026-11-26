@@ -60,6 +60,12 @@ export interface PaperSetInfo {
 }
 
 export interface PaperMeta {
+  syllabus_review?: {
+    exam: string;
+    filename: string;
+    questions_checked: number;
+    matched_topics: { topic: string; question_count: number }[];
+  } | null;
   paper_id: number;
   title: string;
   exam_title: string;
