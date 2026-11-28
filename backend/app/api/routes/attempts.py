@@ -101,6 +101,8 @@ async def _test_questions(db, questions):
     from app.services.math_text import source_formatter
     paper = await db.get(Paper, questions[0].paper_id) if questions else None
     format_text = source_formatter(paper.file_path if paper else None)
+    from app.services.sections import question_section
+    categories = json.loads(paper.meta or "{}").get("categories", []) if paper else []
     # Build question list WITHOUT revealing correct answers
     questions_out: list[dict] = []
     for q in questions:
@@ -117,6 +119,8 @@ async def _test_questions(db, questions):
             {
                 "id": q.id,
                 "question_number": q.question_number,
+                "paper_set": q.paper_set,
+                "section": question_section(categories, q.question_number, q.paper_set),
                 "question_text": format_text(q.question_text),
                 "question_type": q.question_type,
                 "explanation": None,

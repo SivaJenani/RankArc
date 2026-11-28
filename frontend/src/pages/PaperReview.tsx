@@ -311,13 +311,17 @@ export default function PaperReview() {
         ) : (
           <div className="space-y-4">
             {displayedQuestions.map((q, i) => (
-              <QuestionEditor
-                key={q.id}
+              <div key={q.id} className="space-y-3">
+                {q.section && (i === 0 || displayedQuestions[i - 1].section !== q.section || displayedQuestions[i - 1].paper_set !== q.paper_set) && (
+                  <h2 className="pt-4 text-lg font-bold text-deeptext">{q.section}</h2>
+                )}
+                <QuestionEditor
                 question={q}
                 index={i}
                 paperId={paperId}
                 onUpdated={handleUpdated}
               />
+              </div>
             ))}
           </div>
         )}

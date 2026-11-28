@@ -3,10 +3,11 @@ interface Props {
   answers: Record<number, number | null>; // questionId -> optionId | null
   questionIds: number[];
   currentIndex: number;
+  skipped?: Record<number, boolean>;
   onJump: (index: number) => void;
 }
 
-export default function QuestionPalette({ total, answers, questionIds, currentIndex, onJump }: Props) {
+export default function QuestionPalette({ total, answers, questionIds, currentIndex, onJump, skipped = {} }: Props) {
   return (
     <div className="bg-card/90 rounded-2xl p-4 border border-fg/10 shadow-sm">
       <h3 className="text-xs font-bold text-deeptext uppercase tracking-wider mb-3">
@@ -19,8 +20,9 @@ export default function QuestionPalette({ total, answers, questionIds, currentIn
           <span className="w-3 h-3 rounded bg-accent inline-block" /> Answered
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded border-2 border-fg/30 inline-block" /> Not visited
+          <span className="w-3 h-3 rounded border-2 border-fg/30 inline-block" /> Unanswered
         </span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-400 inline-block" /> Skipped</span>
         <span className="flex items-center gap-1.5">
           <span className="w-3 h-3 rounded border-2 border-accent bg-deep inline-block" /> Current
         </span>
@@ -31,17 +33,22 @@ export default function QuestionPalette({ total, answers, questionIds, currentIn
           const qId = questionIds[i];
           const answered = qId !== undefined && answers[qId] !== null && answers[qId] !== undefined;
           const isCurrent = i === currentIndex;
+          const isSkipped = !answered && skipped[qId];
 
           return (
             <button
               key={i}
               onClick={() => onJump(i)}
+              aria-label={`Question ${i + 1}, ${answered ? 'answered' : isSkipped ? 'skipped' : 'unanswered'}${isCurrent ? ', current' : ''}`}
+              aria-current={isCurrent ? 'step' : undefined}
               className={`
                 w-9 h-9 text-xs font-bold rounded-lg transition-all
                 ${isCurrent
                   ? 'ring-2 ring-accent ring-offset-1 bg-deep text-accent'
                   : answered
                   ? 'bg-accent text-onaccent'
+                  : isSkipped
+                  ? 'bg-amber-100 border-2 border-amber-500 text-amber-900'
                   : 'border-2 border-fg/15 text-muted hover:border-accent hover:text-fg'
                 }
               `}

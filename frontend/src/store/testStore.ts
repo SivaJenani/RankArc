@@ -12,6 +12,7 @@ interface TestState {
   attemptId: number | null;
   isSubmitting: boolean;
   isPaused: boolean;
+  skipped: Record<number, boolean>;
 }
 
 interface TestActions {
@@ -22,6 +23,8 @@ interface TestActions {
   addTimeSpent: (questionId: number, seconds: number) => void;
   setSubmitting: (val: boolean) => void;
   setPaused: (val: boolean) => void;
+  saveAndNext: () => void;
+  skipQuestion: () => void;
   resetTest: () => void;
 }
 
@@ -34,6 +37,7 @@ const initialState: TestState = {
   attemptId: null,
   isSubmitting: false,
   isPaused: false,
+  skipped: {},
 };
 
 export const useTestStore = create<TestState & TestActions>((set) => ({
@@ -44,7 +48,7 @@ export const useTestStore = create<TestState & TestActions>((set) => ({
     questions.forEach((q) => {
       answers[q.id] = null;
     });
-    const state = { attemptId, questions, answers, timeSpent: {}, currentIndex: 0, timeLeft: durationSeconds, isSubmitting: false, isPaused: false };
+    const state = { attemptId, questions, answers, timeSpent: {}, skipped: {}, currentIndex: 0, timeLeft: durationSeconds, isSubmitting: false, isPaused: false };
     set(state);
     // Persist to sessionStorage for refresh resilience
     sessionStorage.setItem(TEST_STORAGE_KEY, JSON.stringify(state));
@@ -54,10 +58,25 @@ export const useTestStore = create<TestState & TestActions>((set) => ({
     set((state) => {
       if (state.isPaused || state.isSubmitting) return state;
       const updated = { ...state.answers, [questionId]: optionId };
-      return { answers: updated };
+      return { answers: updated, skipped: { ...state.skipped, [questionId]: false } };
     }),
 
   setCurrentIndex: (index) => set({ currentIndex: index }),
+
+  saveAndNext: () => set((state) => {
+    const question = state.questions[state.currentIndex];
+    if (state.isPaused || state.isSubmitting || !question || state.answers[question.id] == null) return state;
+    return { currentIndex: Math.min(state.questions.length - 1, state.currentIndex + 1) };
+  }),
+
+  skipQuestion: () => set((state) => {
+    const question = state.questions[state.currentIndex];
+    if (state.isPaused || state.isSubmitting || !question || state.answers[question.id] != null) return state;
+    return {
+      skipped: { ...state.skipped, [question.id]: true },
+      currentIndex: Math.min(state.questions.length - 1, state.currentIndex + 1),
+    };
+  }),
 
   tickTimer: () =>
     set((state) => {

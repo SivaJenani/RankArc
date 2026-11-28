@@ -205,6 +205,8 @@ async def get_questions(
     out: list[QuestionRead] = []
     from app.services.math_text import source_formatter
     format_text = source_formatter(paper.file_path)
+    from app.services.sections import question_section
+    categories = json.loads(paper.meta or "{}").get("categories", [])
     for q in questions:
         options_result = await db.execute(
             select(Option).where(Option.question_id == q.id).order_by(Option.label)
@@ -219,6 +221,7 @@ async def get_questions(
             "correct_option_id": q.correct_option_id,
             "image_url": q.image_url,
             "paper_set": q.paper_set,
+            "section": question_section(categories, q.question_number, q.paper_set),
             "options": [{"id": o.id, "label": o.label, "option_text": format_text(o.option_text), "image_url": o.image_url, "is_correct": o.is_correct} for o in opts],
         }))
     return out
@@ -233,7 +236,7 @@ async def update_question(
     db: AsyncSession = Depends(get_db),
 ) -> QuestionRead:
     """Update question text, explanation, correct answer, and/or options."""
-    await _get_owned_paper(paper_id, current_user.id, db)
+    paper = await _get_owned_paper(paper_id, current_user.id, db)
 
     result = await db.execute(
         select(Question).where(Question.id == question_id, Question.paper_id == paper_id)
@@ -285,6 +288,7 @@ async def update_question(
         select(Option).where(Option.question_id == question.id).order_by(Option.label)
     )
     opts = opts_result.scalars().all()
+    from app.services.sections import question_section
     return QuestionRead.model_validate({
         "id": question.id,
         "question_number": question.question_number,
@@ -294,6 +298,7 @@ async def update_question(
         "correct_option_id": question.correct_option_id,
         "image_url": question.image_url,
         "paper_set": question.paper_set,
+        "section": question_section(json.loads(paper.meta or "{}").get("categories", []), question.question_number, question.paper_set),
         "options": opts,
     })
 

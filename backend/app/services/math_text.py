@@ -21,10 +21,29 @@ def subscript(text):
     return "_{" + text + "}"
 
 
+def join_math_words(values):
+    return re.sub(r"(?<=[\w)\]])[ \t]+(?=[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ])", "", " ".join(values))
+
+
+def _raised_from_neighbor(span, block_spans):
+    text = "".join(char["c"] for char in span["chars"])
+    if not re.fullmatch(r"[0-9+\-n]+", text):
+        return False
+    return any(
+        neighbor is not span and span["size"] < neighbor["size"] * .85
+        and 0 <= span["bbox"][0] - neighbor["bbox"][2] <= neighbor["size"] * .35
+        and neighbor["size"] * .2 <= neighbor["origin"][1] - span["origin"][1] <= neighbor["size"] * .8
+        and "".join(char["c"] for char in neighbor["chars"]).strip()
+        for neighbor in block_spans
+    )
+
+
 def pdf_words(page):
     words = page.get_text("words", sort=True)
     lines = {}
     for block in page.get_text("rawdict")["blocks"]:
+        block_spans = [span for line in block.get("lines", []) for span in line["spans"]]
+        raised_spans = {id(span) for span in block_spans if span["flags"] & 1 or _raised_from_neighbor(span, block_spans)}
         for index, line in enumerate(block.get("lines", [])):
             spans = line["spans"]
             if not spans:
@@ -32,7 +51,7 @@ def pdf_words(page):
             size = max((span["size"] for span in spans), default=0)
             baseline = median(span["origin"][1] for span in spans if span["size"] == size)
             lines[(block["number"], index)] = [
-                (char, "super" if span["flags"] & 1 else
+                (char, "super" if id(span) in raised_spans else
                  "sub" if span["size"] < size * .9 and span["origin"][1] > baseline + size * .1
                  and line.get("dir") == (1.0, 0.0) else "normal")
                 for span in spans for char in span["chars"]
@@ -57,8 +76,14 @@ def _source_replacements(path, modified):
     variants = {}
     with fitz.open(path) as document:
         for page in document:
-            for original, formatted in zip(page.get_text("words", sort=True), pdf_words(page)):
+            original_words = page.get_text("words", sort=True)
+            formatted_words = pdf_words(page)
+            for index, (original, formatted) in enumerate(zip(original_words, formatted_words)):
                 variants.setdefault(original[4], set()).add(formatted[4])
+                if index and original[5] == original_words[index - 1][5]:
+                    original_pair = original_words[index - 1][4] + " " + original[4]
+                    formatted_pair = join_math_words([formatted_words[index - 1][4], formatted[4]])
+                    variants.setdefault(original_pair, set()).add(formatted_pair)
     return {original: next(iter(options)) for original, options in variants.items()
             if len(options) == 1 and original not in options}
 

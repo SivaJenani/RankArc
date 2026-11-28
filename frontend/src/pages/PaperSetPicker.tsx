@@ -151,18 +151,19 @@ export default function PaperSetPicker() {
               <div>
                 <h2 className="m-0 text-lg font-black text-fg tracking-tight flex items-center gap-2">
                   <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-accent" />
-                  Topic categories
+                  Sections in this paper
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
-                  Summarized section-wise structure across all papers in this document.
+                  Printed section headings and their question ranges.
                 </p>
               </div>
             </div>
 
-            <div className="sm:hidden space-y-3" aria-label="Topic categories">
+            <div className="sm:hidden space-y-3" aria-label="Paper sections">
               {categories.map((cat, index) => (
                 <article key={index} className="rounded-xl border border-fg/10 p-3">
                   <h3 className="font-bold text-fg leading-snug">{cat.name}</h3>
+                  {paperSetsCount > 1 && cat.paper_set && <p className="text-sm text-muted">{cat.paper_set}</p>}
                   <dl className="mt-3 space-y-2 text-sm">
                     <div className="flex justify-between gap-3">
                       <dt className="text-muted">Questions</dt>
@@ -184,7 +185,7 @@ export default function PaperSetPicker() {
               <table className="w-full min-w-[560px] text-left text-sm border-collapse">
                 <thead>
                   <tr className="bg-nav text-invfg">
-                    <th className="py-3.5 px-4 font-black text-xs uppercase tracking-wider">Category Title</th>
+                    <th className="py-3.5 px-4 font-black text-xs uppercase tracking-wider">Section</th>
                     <th className="py-3.5 px-4 font-black text-xs uppercase tracking-wider text-center">Question Numbers</th>
                     <th className="py-3.5 px-4 font-black text-xs uppercase tracking-wider text-center">Extracted</th>
                     <th className="py-3.5 px-4 font-black text-xs uppercase tracking-wider text-right text-accent">
@@ -200,6 +201,7 @@ export default function PaperSetPicker() {
                           {idx + 1}
                         </span>
                         {cat.name}
+                        {paperSetsCount > 1 && cat.paper_set && <span className="text-xs text-muted">{cat.paper_set}</span>}
                       </td>
                       <td className="py-3.5 px-4 text-center font-semibold text-muted">
                         {cat.q_start && cat.q_end ? `${cat.q_start}-${cat.q_end}` : "See Review"}

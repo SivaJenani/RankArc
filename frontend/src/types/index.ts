@@ -22,6 +22,7 @@ export interface Question {
   text: string;      // mapped from question_text
   image_url?: string | null;
   paper_set?: string | null;
+  section?: string | null;
   options: Option[];
   correct_option_id: number | null;
   explanation?: string | null;
@@ -48,6 +49,7 @@ export interface Paper {
 
 // ---- Paper metadata returned after processing ----
 export interface PaperCategory {
+  paper_set?: string | null;
   name: string;
   q_start: number;
   q_end: number;

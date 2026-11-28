@@ -2,13 +2,13 @@
 import re
 from collections import Counter
 from typing import Any
+from app.services.sections import section_heading, categories_from_questions
 
 Q_START = re.compile(r"(?m)^[ \t]*(?:Q(?:uestion)?[ \t]*\.?[ \t]*)?(\d{1,4})[ \t]*[.)、:][ \t]*(?=\S|$)", re.I)
 OPTION = re.compile(r"(?<!\S)(?:\(([A-Ea-e1-5])\)|([A-Ea-e])[.)\]:])[ \t]*")
 ANSWER = re.compile(r"\b(?:Ans(?:wer)?(?:\s+key)?|Correct\s+(?:answer|option))\s*[:.\-]?\s*(?:Option\s*)?\(?([A-Ea-e1-5])\)?\b", re.I)
 KEY_HEADING = re.compile(r"(?im)^\s*(?:answer\s+key|answers|solutions)\s*:?[ \t]*$")
 SET_HEADING = re.compile(r"(?im)^\s*(?:(?:paper|set|shift)\s+(?:[A-Z]|\d+)(?:[^\n]{0,70})|[^\n]{0,70}\bHELD\s+ON\s*:[^\n]+)\s*$")
-SECTION = re.compile(r"(?im)^\s*(?:section\s+[A-Z0-9]+[^\n]*|general intelligence|general awareness|quantitative aptitude|english language)\s*$")
 
 
 def label(value):
@@ -63,12 +63,11 @@ def extract_questions(raw_text: str) -> tuple[dict[str, Any], list[dict[str, Any
             key[num] = val
     starts = list(Q_START.finditer(body))
     headings = list(SET_HEADING.finditer(body))
-    sections = list(SECTION.finditer(body))
+    sections = [match for match in re.finditer(r"(?m)^.+$", body) if section_heading(match.group())]
     questions = []
     warnings = []
     skipped = []
     group_counts = Counter()
-    category_counts = Counter()
     seen = set()
     implicit = 1
     last_num = None
@@ -102,6 +101,9 @@ def extract_questions(raw_text: str) -> tuple[dict[str, Any], list[dict[str, Any
         seen.add((group, number))
         last_num, last_explicit = number, explicit
         question["paper_set"] = group
+        preceding_section = [match for match in sections if match.start() < start.start()
+                             and (not preceding or match.start() > preceding[-1].start())]
+        question["section"] = section_heading(preceding_section[-1].group()) if preceding_section else None
         # A single trailing key is ambiguous across multiple sets. Never reuse it silently.
         if key and not ANSWER.search(chunk):
             if number in key:
@@ -111,9 +113,6 @@ def extract_questions(raw_text: str) -> tuple[dict[str, Any], list[dict[str, Any
                     raise ValueError(f"The answer key references a missing option for question {number}.")
         questions.append(question)
         group_counts[group] += 1
-        preceding_sec = [m for m in sections if m.start() < start.start()]
-        name = " ".join(preceding_sec[-1].group().split()) if preceding_sec else "Questions"
-        category_counts[name] += 1
     if key and len(group_counts) > 1:
         raise ValueError("A shared answer key is ambiguous across multiple sets. Upload one set with its key at a time.")
     if not questions:
@@ -130,7 +129,7 @@ def extract_questions(raw_text: str) -> tuple[dict[str, Any], list[dict[str, Any
     dur = re.search(r"\b(?:duration|time)\s*:?\s*(\d+)\s*(hours?|hrs?|minutes?|mins?)\b", body[:8000], re.I)
     duration = int(dur.group(1)) * (60 if dur.group(2).lower().startswith(("h",)) else 1) if dur else None
     meta = {"exam_title": title, "paper_sets": [{"label": k, "q_count": v} for k, v in group_counts.items()],
-            "categories": [{"name": k, "count": v} for k, v in category_counts.items()],
+            "categories": categories_from_questions(questions),
             "duration_minutes": duration, "warnings": warnings,
             "extraction_method": "local-text-or-tesseract", "unkeyed_questions": unknown}
     return meta, questions

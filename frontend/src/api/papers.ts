@@ -9,6 +9,7 @@ function mapQuestion(raw: any): Question {
     text: raw.question_text ?? raw.text,
     image_url: raw.image_url ?? null,
     paper_set: raw.paper_set ?? null,
+    section: raw.section ?? null,
     question_type: raw.question_type,
     correct_option_id: raw.correct_option_id ?? null,
     explanation: raw.explanation ?? null,

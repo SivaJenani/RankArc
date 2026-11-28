@@ -45,3 +45,42 @@ test('pending submission freezes answers and timer', () => {
   expect(useTestStore.getState().timeLeft).toBe(60);
   expect(useTestStore.getState().answers[1]).toBeNull();
 });
+
+test('save and next requires an answer, while skip records an unanswered question', () => {
+  const actions = useTestStore.getState();
+  const question = actions.questions[0];
+  actions.initTest(2, [question, { ...question, id: 2, number: 2 }], 60);
+  actions.saveAndNext();
+  expect(useTestStore.getState().currentIndex).toBe(0);
+  actions.skipQuestion();
+  expect(useTestStore.getState().currentIndex).toBe(1);
+  expect(useTestStore.getState().skipped[1]).toBe(true);
+  expect(useTestStore.getState().answers[1]).toBeNull();
+  expect(JSON.parse(sessionStorage.getItem(TEST_STORAGE_KEY)!)).toMatchObject({ skipped: { 1: true } });
+  actions.setCurrentIndex(0);
+  actions.setAnswer(1, 10);
+  expect(useTestStore.getState().skipped[1]).toBe(false);
+  actions.skipQuestion();
+  expect(useTestStore.getState().currentIndex).toBe(0);
+  expect(useTestStore.getState().answers[1]).toBe(10);
+  actions.saveAndNext();
+  expect(useTestStore.getState().currentIndex).toBe(1);
+});
+
+test('skipping the last question stays within bounds and new attempts reset skipped flags', () => {
+  const actions = useTestStore.getState();
+  actions.skipQuestion();
+  expect(useTestStore.getState().currentIndex).toBe(0);
+  expect(useTestStore.getState().skipped[1]).toBe(true);
+  actions.initTest(2, actions.questions, 60);
+  expect(useTestStore.getState().skipped).toEqual({});
+});
+
+test('navigation actions cannot advance a paused test', () => {
+  const actions = useTestStore.getState();
+  actions.setPaused(true);
+  actions.skipQuestion();
+  expect(useTestStore.getState().skipped).toEqual({});
+  actions.saveAndNext();
+  expect(useTestStore.getState().currentIndex).toBe(0);
+});

@@ -5,6 +5,7 @@ import re
 import uuid
 from app.services.scan_text import KEY, needs_visual, center, clean_words, phrase, read_choices, hide_printed_answers
 from pathlib import Path
+from app.services.sections import page_section_markers, categories_from_questions
 
 logger = logging.getLogger(__name__)
 # Tesseract otherwise creates many threads per page on small free hosts.
@@ -23,6 +24,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
     title = "Scanned paper"
     ocr_pages = []
     ticks = {}
+    current_section = None
     with fitz.open(pdf_path) as doc:
         if doc.needs_pass:
             raise ValueError("Upload an unlocked PDF.")
@@ -37,6 +39,8 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
             # OCR damage. Scanned pages use the same boundary/crop pipeline.
             from app.services.math_text import pdf_words
             native = pdf_words(page)
+            from app.services.fractions import fraction_words
+            native, fraction_bars = fraction_words(page, native)
             native_text = " ".join(w[4] for w in native)
             if len(re.sub(r"\s", "", native_text)) >= 40 and "\ufffd" not in native_text:
                 scale_x, scale_y = image.width / page.rect.width, image.height / page.rect.height
@@ -53,6 +57,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
                 words = [(data["text"][i].strip(), data["left"][i], data["top"][i], data["width"][i], data["height"][i], float(data["conf"][i]))
                          for i in range(len(data["text"])) if data["text"][i].strip()]
             text = " ".join(w[0] for w in words)
+            section_markers = page_section_markers(words)
             if pno == 0 and re.search(r"instructions.*backside of this booklet", text, re.I):
                 last=doc[-1].get_pixmap(matrix=fitz.Matrix(2.5,2.5),alpha=False)
                 cover=Image.frombytes("RGB",(last.width,last.height),last.samples)
@@ -96,6 +101,8 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
                     elif number > expected and number <= expected + 5:
                         raise ValueError(f"OCR could not locate question {expected} before {number} on page {pno + 1}. Upload a clearer scan; no partial test was saved.")
             if not candidates:
+                if section_markers:
+                    current_section = section_markers[-1][1]
                 if all_questions and re.search(r"\([A-E]\)", text):
                     raise ValueError(f"Could not locate question boundaries on page {pno + 1}. Please review this page.")
                 ocr_pages.append({"page": pno + 1, "questions": 0, "skipped": "no numbered questions"})
@@ -107,10 +114,17 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
             if not re.search(r"read\b.*\b(?:passage|poem|extract|following)", leading, re.I):
                 leading = ""
             scale = image.height / page.rect.height
-            graphics = [drawing["rect"] for drawing in page.get_drawings()]
+            graphics = [drawing["rect"] for drawing in page.get_drawings()
+                        if tuple(drawing["rect"]) not in fraction_bars]
             graphics.extend(info["bbox"] for info in page.get_image_info())
             for i, (number, y, height) in enumerate(candidates):
+                preceding_sections = [name for position, name in section_markers if position < y]
+                if preceding_sections:
+                    current_section = preceding_sections[-1]
                 end = candidates[i + 1][1] - 12 if i + 1 < len(candidates) else image.height
+                following_sections = [position for position, _ in section_markers if y + height < position < end]
+                if following_sections:
+                    end = min(following_sections) - 12
                 segment = [w for w in words if y-12 <= center(w) < end]
                 source_question = False
                 try:
@@ -164,16 +178,19 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
                     crop.save(output / filename, optimize=True)
                     image_url = f"/api/papers/{paper_id}/assets/{filename}"
                 all_questions.append({"question_number": number,
+                    "section": current_section,
                     "question_text": (leading + "\n\n" + stem) if leading else stem,
                     "question_type": "mcq", "paper_set": "Paper 1", "image_url": image_url,
                     "options": [{"label": chr(65+j), "option_text": value, "is_correct": chr(65+j) == key}
                                 for j,value in enumerate(choices)], "explanation": None})
             ocr_pages.append({"page": pno + 1, "questions": len(candidates)})
+            if section_markers:
+                current_section = section_markers[-1][1]
         if not all_questions:
             raise ValueError("No safely numbered questions located in this scan. Upload a clearer or searchable PDF.")
     n = len(all_questions)
     meta = {"exam_title": title, "paper_sets": [{"label": "Paper 1", "q_count": n}],
-            "categories": [{"name": "Scanned questions", "count": n, "q_start": 1, "q_end": n}],
+            "categories": categories_from_questions(all_questions),
             "duration_minutes": duration, "unkeyed_questions": sum(not any(o["is_correct"] for o in q["options"]) for q in all_questions),
             "extraction_method": "local-text-with-figures", "source_pages": ocr_pages, "suggested_ticks": ticks,
             "warnings": ["Review the extracted wording and choices for OCR errors. Tables and diagrams may include a source image.",

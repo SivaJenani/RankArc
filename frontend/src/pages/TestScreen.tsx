@@ -67,6 +67,7 @@ function TestScreenInner() {
   const {
     questions, answers, currentIndex, timeLeft, isSubmitting, isPaused, setPaused, attemptId: storeAttemptId,
     setAnswer, setCurrentIndex, tickTimer, addTimeSpent, setSubmitting, resetTest,
+    skipped, saveAndNext, skipQuestion,
   } = useTestStore();
 
   const [language, setLanguage] = useState<QuestionLanguage>('both');
@@ -111,6 +112,7 @@ function TestScreenInner() {
               timeSpent: state.timeSpent || {},
               isSubmitting: false,
               isPaused: state.isPaused ?? false,
+              skipped: state.skipped ?? {},
             });
           }
         } catch {
@@ -125,12 +127,19 @@ function TestScreenInner() {
   useEffect(() => {
     if (DEMO_MODE || !hasQuestions || numId !== storeAttemptId) return;
     let active = true;
-    getAttemptQuestions(numId).then(updated => {
-      if (active && useTestStore.getState().attemptId === numId) {
-        useTestStore.setState({ questions: updated });
-      }
-    }).catch(() => { /* Keep the cached attempt available offline. */ });
-    return () => { active = false; };
+    const refreshQuestions = () => {
+      getAttemptQuestions(numId).then(updated => {
+        if (active && useTestStore.getState().attemptId === numId) {
+          useTestStore.setState({ questions: updated });
+        }
+      }).catch(() => { /* Keep the cached attempt available offline. */ });
+    };
+    refreshQuestions();
+    window.addEventListener('focus', refreshQuestions);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshQuestions);
+    };
   }, [hasQuestions, numId, storeAttemptId]);
 
   // Timer countdown
@@ -291,6 +300,7 @@ function TestScreenInner() {
         {/* Question area */}
         <div className="flex-1 min-w-0">
           <div className="bg-card/80 backdrop-blur border border-fg/10 rounded-2xl p-3 sm:p-6 mb-4 shadow-sm">
+            {currentQuestion.section && <p className="mb-4 text-sm font-bold text-deeptext">{currentQuestion.section}</p>}
             {bilingualParts && (
               <fieldset className="grid grid-cols-3 gap-1 mb-4 min-w-0">
                 <legend className="text-sm font-semibold mb-2">Question language</legend>
@@ -377,6 +387,8 @@ function TestScreenInner() {
             </div>
           </div>
 
+          {selectedOptionId !== null && <button disabled={isSubmitting} onClick={() => setAnswer(currentQuestion.id, null)} className="mb-3 text-sm font-semibold text-muted underline disabled:opacity-50">Clear response</button>}
+          <p className="mb-3 text-sm text-muted">Select an answer to save and continue, or skip this question to return to it later.</p>
           {/* Navigation */}
           <div className="test-navigation flex items-center justify-between gap-2 sm:gap-3">
             <button
@@ -392,22 +404,22 @@ function TestScreenInner() {
 
             <button
               onClick={() => {
-                setAnswer(currentQuestion.id, null);
-                setCurrentIndex(Math.min(questions.length - 1, currentIndex + 1));
+                skipQuestion();
+                if (currentIndex === questions.length - 1) setShowConfirm(true);
               }}
-              disabled={isSubmitting}
+              disabled={isSubmitting || selectedOptionId !== null}
               className="px-4 py-2.5 border border-fg/20 text-muted text-sm font-semibold rounded-xl hover:border-deeptext hover:text-fg transition-colors disabled:opacity-30 bg-card/60"
             >
-              Skip
+              {currentIndex === questions.length - 1 ? 'Skip & Finish' : 'Skip'}
             </button>
 
             {currentIndex < questions.length - 1 ? (
               <button
-                onClick={() => setCurrentIndex(currentIndex + 1)}
-                disabled={isSubmitting}
+                onClick={saveAndNext}
+                disabled={isSubmitting || selectedOptionId === null}
                 className="flex items-center gap-2 px-4 py-2.5 bg-accent hover:bg-accenth text-onaccent text-sm font-bold rounded-xl transition-colors disabled:opacity-50"
               >
-                Next
+                Save & Next
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>
@@ -415,10 +427,10 @@ function TestScreenInner() {
             ) : (
               <button
                 onClick={() => setShowConfirm(true)}
-                disabled={isSubmitting}
+                disabled={isSubmitting || selectedOptionId === null}
                 className="flex items-center gap-2 px-4 py-2.5 bg-accent hover:bg-accenth text-onaccent text-sm font-bold rounded-xl transition-colors disabled:opacity-50"
               >
-                Finish
+                Save & Finish
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
@@ -434,6 +446,7 @@ function TestScreenInner() {
               total={questions.length}
               questionIds={questions.map((q) => q.id)}
               answers={answers}
+              skipped={skipped}
               currentIndex={currentIndex}
               onJump={setCurrentIndex}
             />
@@ -482,6 +495,7 @@ function TestScreenInner() {
               total={questions.length}
               questionIds={questions.map((q) => q.id)}
               answers={answers}
+              skipped={skipped}
               currentIndex={currentIndex}
               onJump={(i: number) => { setCurrentIndex(i); setSidebarOpen(false); }}
             />

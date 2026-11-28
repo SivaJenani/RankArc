@@ -8,7 +8,7 @@ QUESTION_START = re.compile(r"^\s*(?:Q(?:uestion)?\s*\.?\s*)?\d{1,4}\s*[.)、:]\
 
 
 def _pdf_lines(page):
-    from app.services.math_text import pdf_words
+    from app.services.math_text import pdf_words, join_math_words
     words = pdf_words(page)
     rows = {}
     for word in words:
@@ -18,7 +18,7 @@ def _pdf_lines(page):
         row.sort(key=lambda w: w[0])
         lines.append((min(w[0] for w in row), min(w[1] for w in row),
                       max(w[2] for w in row), max(w[3] for w in row),
-                      " ".join(w[4] for w in row)))
+                      join_math_words(w[4] for w in row)))
     mid = page.rect.width / 2
     starts = [line for line in lines if QUESTION_START.match(line[4])]
     left = any(line[0] < mid - 25 for line in starts)

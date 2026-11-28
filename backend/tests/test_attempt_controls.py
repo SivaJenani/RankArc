@@ -22,7 +22,7 @@ def test_discontinue_is_owned_terminal_and_retryable():
         user = User(id=1, email="student@example.com", name="Student")
         async with sessions() as session:
             session.add(user)
-            session.add(Paper(id=1, owner_id=1, title="Test paper", status="ready"))
+            session.add(Paper(id=1, owner_id=1, title="Test paper", status="ready", meta='{"categories":[{"name":"Reasoning","q_start":1,"q_end":1,"count":1}]}'))
             session.add(Question(id=1, paper_id=1, question_number=1, question_text="Two plus two?", correct_option_id=1))
             session.add(Option(id=1, question_id=1, label="A", option_text="Four", is_correct=True))
             await session.commit()
@@ -36,6 +36,7 @@ def test_discontinue_is_owned_terminal_and_retryable():
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             started = await client.post("/start/1")
             assert started.status_code == 201
+            assert started.json()["questions"][0]["section"] == "Reasoning"
             attempt_id = started.json()["attempt_id"]
             endpoint = f"/{attempt_id}/discontinue"
             app.dependency_overrides[get_current_user] = lambda: User(id=2, email="other@example.com", name="Other")

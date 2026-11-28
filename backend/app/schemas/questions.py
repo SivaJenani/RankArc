@@ -30,6 +30,7 @@ class QuestionRead(BaseModel):
     correct_option_id: int | None = None
     image_url: str | None = None
     paper_set: str | None = None
+    section: str | None = None
     options: list[OptionRead] = []
 
 

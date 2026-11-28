@@ -44,7 +44,8 @@ def clean_words(words):
 
 
 def phrase(words):
-    text = " ".join(w[0] for w in words)
+    from app.services.math_text import join_math_words
+    text = join_math_words(w[0] for w in words)
     text = re.sub(r"[-_—–]{3,}", "____", text)
     return re.sub(r"\bnotknown\b", "not known", text, flags=re.I).strip()
 
