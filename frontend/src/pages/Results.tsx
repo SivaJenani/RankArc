@@ -49,7 +49,7 @@ function AnswerCard({ item, index }: { item: ResultQuestion; index: number }) {
         </span>
         <div className="flex-1 min-w-0">
           <p className="text-fg font-semibold text-sm leading-relaxed line-clamp-2">
-            <MathText text={matchingLists(item.text)?.title ?? item.text} />
+            <MathText text={matchingLists(item.text)?.title ?? item.text.replace(/^\[missing-stimulus\]/, '').split(/\[(?:dice|table|figures:)/)[0].trim()} />
           </p>
           <div className="flex flex-wrap items-center gap-3 mt-2">
             {isSkipped ? (
@@ -87,8 +87,8 @@ function AnswerCard({ item, index }: { item: ResultQuestion; index: number }) {
       {/* Expanded detail */}
       {expanded && (
         <div className="px-4 pb-4 space-y-3 border-t border-fg/10 pt-3">
-          {matchingLists(item.text) && <QuestionContent text={item.text} />}
-          {item.image_url && (
+          {(matchingLists(item.text) || item.text.includes('[dice]') || item.text.includes('[table]') || item.text.includes('[figures:') || item.text.startsWith('[missing-stimulus]')) && <QuestionContent text={item.text} />}
+          {item.image_url && !item.text.startsWith('[missing-stimulus]') && (
             <div className="mb-3 p-2 bg-card rounded-xl border border-fg/10 max-w-md shadow-sm">
               <PrivateImage
                 src={item.image_url}
@@ -100,7 +100,7 @@ function AnswerCard({ item, index }: { item: ResultQuestion; index: number }) {
           )}
 
           {/* Options */}
-          <div className="space-y-2">
+          {!item.text.startsWith('[missing-stimulus]') && <div className="space-y-2">
             {item.options.map((opt, i) => {
               const isSelected = opt.id === item.selected_option_id;
               const isCorrect = opt.id === item.correct_option_id;
@@ -130,7 +130,7 @@ function AnswerCard({ item, index }: { item: ResultQuestion; index: number }) {
                 </div>
               );
             })}
-          </div>
+          </div>}
 
           {/* Summary */}
           {!isSkipped && !item.is_correct && (

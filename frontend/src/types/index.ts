@@ -63,6 +63,7 @@ export interface PaperSetInfo {
 
 export interface PaperMeta {
   syllabus_review?: {
+    error?: string;
     exam: string;
     filename: string;
     questions_checked: number;

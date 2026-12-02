@@ -1,6 +1,6 @@
 import MathText from '../components/MathText';
 import { questionLanguageText, splitQuestionLanguages, type QuestionLanguage } from '../utils/questionLanguage';
-import QuestionContent, { matchingChoice } from '../components/QuestionContent';
+import QuestionContent, { isSourceImageChoice, matchingChoice } from '../components/QuestionContent';
 import PrivateImage from '../components/PrivateImage';
 import { useEffect, useRef, useState, Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
@@ -75,7 +75,6 @@ function TestScreenInner() {
   const bilingualParts = [
     languageQuestion?.text ?? '',
     ...(languageQuestion?.options.map(option => option.text) ?? []),
-    ...questions.flatMap(question => [question.text, ...question.options.map(option => option.text)]),
   ].map(splitQuestionLanguages).find(parts => parts !== null);
   const secondLanguageName = bilingualParts?.[1].match(/[\u0b80-\u0bff]/) ? 'Tamil' : 'Hindi';
 
@@ -191,7 +190,8 @@ function TestScreenInner() {
   };
 
   const handleOptionSelect = (optionId: number) => {
-    if (isPaused || isSubmitting || (currentQuestion?.image_url && loadedImageSrc !== currentQuestion.image_url)) return;
+    if (isPaused || isSubmitting || currentQuestion?.text.startsWith('[missing-stimulus]') ||
+      (currentQuestion?.image_url && loadedImageSrc !== currentQuestion.image_url)) return;
     const qId = questions[currentIndex]?.id;
     if (qId) setAnswer(qId, optionId);
   };
@@ -329,11 +329,11 @@ function TestScreenInner() {
             </div>
 
             {/* Question Diagram / Image if present */}
-            {currentQuestion.image_url && (
+            {currentQuestion.image_url && !currentQuestion.text.startsWith('[missing-stimulus]') && (
               <div className="mb-6 md:ml-11 flex flex-col items-start">
                 <div 
                   onClick={() => setZoomImage(currentQuestion.image_url ?? null)}
-                  className="group relative cursor-zoom-in p-1 md:p-4 bg-card rounded-2xl border-2 border-fg/10 hover:border-accent shadow-sm max-w-3xl transition-all"
+                  className="group relative cursor-zoom-in overflow-hidden p-1 md:p-4 bg-card rounded-2xl border-2 border-fg/10 hover:border-accent shadow-sm max-w-3xl transition-all"
                 >
                   <PrivateImage
                     key={currentQuestion.image_url}
@@ -355,15 +355,19 @@ function TestScreenInner() {
             )}
 
             {/* Options */}
-            {currentQuestion.image_url && loadedImageSrc !== currentQuestion.image_url && <p className="text-sm text-muted mb-3">Wait for the original question to load before choosing an answer.</p>}
-            <div className="space-y-3 sm:ml-11">
+            {currentQuestion.image_url && !currentQuestion.text.startsWith('[missing-stimulus]') && loadedImageSrc !== currentQuestion.image_url && <p className="text-sm text-muted mb-3">Wait for the original question to load before choosing an answer.</p>}
+            {currentQuestion.image_url && !currentQuestion.text.startsWith('[missing-stimulus]') && currentQuestion.options.some(option => isSourceImageChoice(option.text)) &&
+              <p className="text-sm text-muted mb-3 sm:ml-11">Read the answer choices in the original image, then select their letter below.</p>}
+            {!currentQuestion.text.startsWith('[missing-stimulus]') && <div className="space-y-3 sm:ml-11">
               {currentQuestion.options.map((opt, i) => {
                 const isSelected = selectedOptionId === opt.id;
                 return (
                   <button
                     key={opt.id}
                     onClick={() => handleOptionSelect(opt.id)}
-                    disabled={isSubmitting || (!!currentQuestion.image_url && loadedImageSrc !== currentQuestion.image_url)}
+                    aria-label={isSourceImageChoice(opt.text) ? `Choice ${opt.label} shown in the original image` : undefined}
+                    disabled={isSubmitting || currentQuestion.text.startsWith('[missing-stimulus]') ||
+                      (!!currentQuestion.image_url && loadedImageSrc !== currentQuestion.image_url)}
                     className={`w-full disabled:opacity-50 flex items-center gap-3 p-4 rounded-xl border-2 text-left transition-all ${
                       isSelected
                         ? 'border-accent bg-accent/15'
@@ -384,11 +388,13 @@ function TestScreenInner() {
                   </button>
                 );
               })}
-            </div>
+            </div>}
           </div>
 
           {selectedOptionId !== null && <button disabled={isSubmitting} onClick={() => setAnswer(currentQuestion.id, null)} className="mb-3 text-sm font-semibold text-muted underline disabled:opacity-50">Clear response</button>}
-          <p className="mb-3 text-sm text-muted">Select an answer to save and continue, or skip this question to return to it later.</p>
+          <p className="mb-3 text-sm text-muted">{currentQuestion.text.startsWith('[missing-stimulus]')
+            ? 'Skip this incomplete question to continue.'
+            : 'Select an answer to save and continue, or skip this question to return to it later.'}</p>
           {/* Navigation */}
           <div className="test-navigation flex items-center justify-between gap-2 sm:gap-3">
             <button

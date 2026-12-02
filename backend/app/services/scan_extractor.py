@@ -39,6 +39,8 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
             # OCR damage. Scanned pages use the same boundary/crop pipeline.
             from app.services.math_text import pdf_words
             native = pdf_words(page)
+            from app.services.radicals import radical_words
+            native, radical_strokes = radical_words(page, native)
             from app.services.fractions import fraction_words
             native, fraction_bars = fraction_words(page, native)
             native_text = " ".join(w[4] for w in native)
@@ -115,7 +117,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
                 leading = ""
             scale = image.height / page.rect.height
             graphics = [drawing["rect"] for drawing in page.get_drawings()
-                        if tuple(drawing["rect"]) not in fraction_bars]
+                        if tuple(drawing["rect"]) not in fraction_bars + radical_strokes]
             graphics.extend(info["bbox"] for info in page.get_image_info())
             for i, (number, y, height) in enumerate(candidates):
                 preceding_sections = [name for position, name in section_markers if position < y]

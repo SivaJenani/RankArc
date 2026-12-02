@@ -19,6 +19,8 @@
 --c-nav:15 15 15;--c-invfg:248 248 248;--c-ink:248 248 248;--c-subtle:170 170 170;--c-panel:32 32 32}
 :root{font-family:Inter,sans-serif;color:rgb(var(--c-fg));background:rgb(var(--c-page));font-synthesis:none}
 *{box-sizing:border-box}
+html{scrollbar-width:none}
+html::-webkit-scrollbar{display:none}
 body{margin:0;background-color:rgb(var(--c-page));color:rgb(var(--c-fg));transition:background-color .2s,color .2s}
 .shell{min-height:100vh;padding:28px clamp(24px,7vw,112px) 48px;background:rgb(var(--c-page))}
 .nav{display:flex;justify-content:space-between;align-items:center;max-width:1280px;margin:auto}

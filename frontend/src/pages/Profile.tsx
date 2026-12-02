@@ -11,6 +11,8 @@ export default function Profile() {
   const [savedExam, setSavedExam] = useState('');
   const [filename, setFilename] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [syllabusMode, setSyllabusMode] = useState('file');
+  const [syllabusText, setSyllabusText] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -29,7 +31,8 @@ export default function Profile() {
     event.preventDefault();
     setSaving(true);
     try {
-      const profile = await saveProfile(exam, customExam.trim(), file);
+      const profile = await saveProfile(exam, customExam.trim(), syllabusMode === 'file' ? file : null,
+        syllabusMode === 'text' ? syllabusText : undefined);
       setSavedExam(profile.exam);
       setFilename(profile.syllabus_filename);
       setFile(null);
@@ -61,8 +64,15 @@ export default function Profile() {
               {exam === 'Other' && <div><label htmlFor="aspirant-custom" className="block font-semibold mb-2">Exam name</label><input id="aspirant-custom" className={inputClass} value={customExam} onChange={(event) => setCustomExam(event.target.value)} minLength={2} maxLength={120} required /></div>}
               <div>
                 <label htmlFor="syllabus" className="block font-semibold mb-2">Official exam syllabus</label>
-                <p className="text-sm text-muted mb-3">Upload the syllabus published by your exam authority. PDF or DOCX, up to 10 MB. Its topics help you review papers before a mock test.</p>
-                <input ref={fileInput} id="syllabus" type="file" accept=".pdf,.docx" className={inputClass} onChange={(event) => {
+                <p className="text-sm text-muted mb-3">Upload or paste the syllabus published by your exam authority. Include subject names and their topics; a syllabus title is optional. Files: PDF, DOCX or TXT, up to 10 MB.</p>
+                <div className="flex gap-4 mb-3">
+                  <label><input type="radio" name="syllabus-mode" value="file" checked={syllabusMode === 'file'} onChange={() => setSyllabusMode('file')} /> Upload file</label>
+                  <label><input type="radio" name="syllabus-mode" value="text" checked={syllabusMode === 'text'} onChange={() => setSyllabusMode('text')} /> Type or paste text</label>
+                </div>
+                {syllabusMode === 'text' ? <div>
+                  <label htmlFor="syllabus-text" className="block mb-2">Syllabus text</label>
+                  <textarea id="syllabus-text" className={inputClass} rows={10} value={syllabusText} onChange={(event) => setSyllabusText(event.target.value)} required minLength={40} maxLength={500000} placeholder={'SSC syllabus\nGeneral Intelligence and Reasoning\nAnalogies, classification, series\nQuantitative Aptitude\nPercentages, algebra, geometry'} />
+                </div> : <input ref={fileInput} id="syllabus" type="file" accept=".pdf,.docx,.txt" className={inputClass} onChange={(event) => {
                   const selected = event.target.files?.[0] || null;
                   if (selected && (selected.size === 0 || selected.size > 10 * 1024 * 1024)) {
                     toast.error('Choose a nonempty syllabus under 10 MB.');
@@ -71,7 +81,7 @@ export default function Profile() {
                     return;
                   }
                   setFile(selected);
-                }} />
+                }} />}
                 {filename && <p className="mt-3 text-sm">Saved syllabus for {savedExam} · {filename}</p>}
                 {savedExam && selectedExam !== savedExam && <p className="mt-3 text-sm text-muted">Saving a different target exam clears the previous syllabus. Upload the syllabus for your new exam.</p>}
               </div>

@@ -94,6 +94,22 @@ def test_separate_unflagged_exponent_uses_source_baseline():
     assert join_math_words(["(x", "+", "2)", "²", "−", "(x", "−", "2)²"]) == "(x + 2)² − (x − 2)²"
 
 
+def test_raised_digit_inside_one_span_survives_different_block_numbers():
+    class Page:
+        def get_text(self, kind, sort=False):
+            if kind == "words":
+                return [(0, -4, 40, 12, "9992", 0, 0, 0)]
+            chars = [
+                {"c": digit, "origin": (i * 10, 6 if i == 3 else 10),
+                 "bbox": (i * 10, -4 if i == 3 else 0, (i + 1) * 10, 8 if i == 3 else 12)}
+                for i, digit in enumerate("9992")
+            ]
+            return {"blocks": [{"number": 5, "lines": [{"dir": (1.0, 0.0),
+                    "spans": [{"chars": chars, "size": 10, "flags": 0, "origin": (0, 10)}]}]}]}
+
+    assert pdf_words(Page())[0][4] == "999²"
+
+
 def test_algebraic_fraction_recovers_separate_runs_without_translation_bleed():
     from types import SimpleNamespace
     bar = fitz.Rect(10, 30, 65, 30.75)
@@ -114,3 +130,21 @@ def test_algebraic_fraction_recovers_separate_runs_without_translation_bleed():
     assert len(bars) == 1
     assert any(word[4] == r"\frac{x³ −y³}{x² + xy + y²}" for word in restored)
     assert any(word[4] == "x³" and word[5] == 2 for word in restored)
+
+
+def test_adjacent_fraction_rows_do_not_merge():
+    from types import SimpleNamespace
+
+    page = SimpleNamespace(get_drawings=lambda: [
+        {"rect": fitz.Rect(10, 10.75, 16, 11.5)},
+        {"rect": fitz.Rect(10, 30.75, 16, 31.5)},
+    ])
+    words = [
+        (11, 2, 15, 10, "2", 1, 0, 0),
+        (11, 11, 15, 19, "3", 1, 1, 0),
+        (11, 22, 15, 30, "5", 1, 2, 0),
+        (11, 31, 15, 39, "6", 1, 3, 0),
+    ]
+    restored, bars = fraction_words(page, words)
+    assert len(bars) == 2
+    assert [word[4] for word in restored] == [r"\frac{2}{3}", r"\frac{5}{6}"]

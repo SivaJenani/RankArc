@@ -6,7 +6,7 @@ from datetime import datetime
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from pathlib import Path
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -168,6 +168,14 @@ async def get_paper_meta(
     stored_counts = {r[0]: r[1] for r in rows if r[0]}
 
     ordered_sets = [{"label": r[0] or "Paper 1", "q_count": r[1]} for r in rows]
+    review = meta.get("syllabus_review")
+    if review:
+        from app.models.profile import AspirantProfile
+        from app.services.syllabus import syllabus_error
+        profile = await db.get(AspirantProfile, current_user.id)
+        if profile and profile.syllabus_text and profile.syllabus_filename == review.get("filename"):
+            if error := syllabus_error(profile.syllabus_text):
+                review = {**review, "error": error, "matched_topics": [], "questions_checked": 0}
     return {
         "paper_id": paper.id, "title": paper.title,
         "exam_title": meta.get("exam_title") or paper.title,
@@ -177,7 +185,7 @@ async def get_paper_meta(
         "warnings": meta.get("warnings", []),
         "extraction_method": meta.get("extraction_method"),
         "unkeyed_questions": meta.get("unkeyed_questions", 0),
-        "syllabus_review": meta.get("syllabus_review"),
+        "syllabus_review": review,
     }
 
 
@@ -356,7 +364,10 @@ async def get_question_asset(paper_id: int, filename: str,
     if Path(filename).name != filename:
         raise HTTPException(status_code=404, detail="Image not found")
     image_url = f"/api/papers/{paper_id}/assets/{filename}"
-    found = (await db.execute(select(Question.id).where(Question.paper_id == paper_id, Question.image_url == image_url).limit(1))).first()
+    found = (await db.execute(select(Question.id).where(
+        Question.paper_id == paper_id,
+        or_(Question.image_url == image_url, Question.image_url.like(image_url + "#crop=%")),
+    ).limit(1))).first()
     if not found:
         raise HTTPException(status_code=404, detail="Image not found")
     path = Path(get_settings().upload_dir) / "questions" / filename

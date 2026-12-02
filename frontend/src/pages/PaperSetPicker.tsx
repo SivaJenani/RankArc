@@ -89,10 +89,12 @@ export default function PaperSetPicker() {
         {/* Paper title & banner */}
         {meta.syllabus_review && (
           <section className="bg-card border border-accent/40 rounded-2xl p-5 space-y-3">
-            <h2 className="text-xl font-bold">Syllabus topic review</h2>
+            <h2 className="text-xl font-bold text-fg">Syllabus topic review</h2>
+            {meta.syllabus_review.error ? <p role="alert" className="text-fg">{meta.syllabus_review.error}</p> : <>
             <p className="text-sm text-muted">{meta.syllabus_review.exam} · {meta.syllabus_review.filename} · {meta.syllabus_review.questions_checked} questions checked</p>
             <p className="text-sm text-muted">These keyword matches help you review topic coverage. Questions using different wording may be missed. Confirm coverage against your official syllabus.</p>
             {meta.syllabus_review.matched_topics.length ? <ul className="space-y-2">{meta.syllabus_review.matched_topics.map((match) => <li key={match.topic} className="text-sm">{match.topic} — {match.question_count} matching questions</li>)}</ul> : <p>No topic keyword matches were found. Review this paper manually against your syllabus.</p>}
+            </>}
           </section>
         )}
         <div className="bg-nav text-invfg rounded-3xl p-4 sm:p-6 md:p-8 border-2 border-deeptext shadow-2xl relative overflow-hidden">

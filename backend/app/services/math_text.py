@@ -40,27 +40,40 @@ def _raised_from_neighbor(span, block_spans):
 
 def pdf_words(page):
     words = page.get_text("words", sort=True)
-    lines = {}
+    char_rows = {}
     for block in page.get_text("rawdict")["blocks"]:
         block_spans = [span for line in block.get("lines", []) for span in line["spans"]]
         raised_spans = {id(span) for span in block_spans if span["flags"] & 1 or _raised_from_neighbor(span, block_spans)}
-        for index, line in enumerate(block.get("lines", [])):
+        for line in block.get("lines", []):
             spans = line["spans"]
             if not spans:
                 continue
             size = max((span["size"] for span in spans), default=0)
             baseline = median(span["origin"][1] for span in spans if span["size"] == size)
-            lines[(block["number"], index)] = [
-                (char, "super" if id(span) in raised_spans else
-                 "sub" if span["size"] < size * .9 and span["origin"][1] > baseline + size * .1
-                 and line.get("dir") == (1.0, 0.0) else "normal")
-                for span in spans for char in span["chars"]
-            ]
+            for span in spans:
+                if not span["chars"]:
+                    continue
+                # Some PDFs raise the last digit within one otherwise normal
+                # span (999² is extracted as "9992"). Span flags and font size
+                # cannot detect that; compare each digit's baseline with its
+                # neighbors in the same span.
+                span_baseline = median(char["origin"][1] for char in span["chars"])
+                for char in span["chars"]:
+                    raised_digit = (char["c"] in "0123456789+-=()ni"
+                                    and char["origin"][1] < span_baseline - span["size"] * .25)
+                    kind = ("super" if id(span) in raised_spans or raised_digit else
+                            "sub" if span["size"] < size * .9 and span["origin"][1] > baseline + size * .1
+                            and line.get("dir") == (1.0, 0.0) else "normal")
+                    middle_y = (char["bbox"][1] + char["bbox"][3]) / 2
+                    char_rows.setdefault(int(middle_y // 8), []).append((char, kind))
     result = []
     for word in words:
-        chars = [(char["c"], raised) for char, raised in lines.get((word[5], word[6]), [])
-                 if word[0] <= (char["bbox"][0] + char["bbox"][2]) / 2 <= word[2]
-                 and word[1] <= (char["bbox"][1] + char["bbox"][3]) / 2 <= word[3]]
+        candidates = [item for row in range(int(word[1] // 8), int(word[3] // 8) + 1)
+                      for item in char_rows.get(row, [])
+                      if word[0] <= (item[0]["bbox"][0] + item[0]["bbox"][2]) / 2 <= word[2]
+                      and word[1] <= (item[0]["bbox"][1] + item[0]["bbox"][3]) / 2 <= word[3]]
+        candidates.sort(key=lambda item: item[0]["bbox"][0])
+        chars = [(char["c"], raised) for char, raised in candidates]
         text = word[4]
         if "".join(char for char, _ in chars) == text:
             formatters = {"super": superscript, "sub": subscript, "normal": lambda value: value}

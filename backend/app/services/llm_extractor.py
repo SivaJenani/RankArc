@@ -31,12 +31,16 @@ def _read_document(file_path, paper_id, settings):
     import fitz
     from app.services.parser import extract_text
     from app.services.scan_extractor import extract_scanned_paper
+    from app.services.column_extractor import is_column_paper, extract_column_paper
     if file_path.lower().endswith(".pdf"):
         with fitz.open(file_path) as doc:
             if doc.needs_pass:
                 raise ValueError("This PDF is locked. Upload an unlocked copy.")
             if len(doc) > 300:
                 raise ValueError("Split this document into files of at most 300 pages.")
+            if is_column_paper(doc):
+                return extract_column_paper(file_path, paper_id, settings.upload_dir,
+                                            lambda p, s: set_paper_progress(paper_id, p, s))
             # A scanned page anywhere, not just the cover, selects image-first mode.
             any_graphics = any(bool(p.get_images()) or bool(p.get_drawings()) for p in doc)
             scanned = any(len(p.get_text().strip()) < 40 and bool(p.get_images()) for p in doc)
@@ -82,11 +86,13 @@ async def process_paper(paper_id, file_path, settings=None):
                 if selected_exam:
                     meta.update(selected_exam=selected_exam, detected_exam=detected_exam)
                     from app.models.profile import AspirantProfile
-                    from app.services.syllabus import evaluate_syllabus
+                    from app.services.syllabus import evaluate_syllabus, syllabus_error
                     profile = await db.get(AspirantProfile, paper.owner_id)
                     if profile and profile.exam.casefold() == selected_exam.casefold() and profile.syllabus_text:
                         meta["syllabus_review"] = {
-                            **evaluate_syllabus(profile.syllabus_text, questions),
+                            **({"error": error, "matched_topics": [], "questions_checked": 0}
+                               if (error := syllabus_error(profile.syllabus_text))
+                               else evaluate_syllabus(profile.syllabus_text, questions)),
                             "exam": profile.exam,
                             "filename": profile.syllabus_filename,
                         }

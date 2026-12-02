@@ -1,9 +1,9 @@
 import MathText from '../components/MathText';
-import QuestionContent, { matchingChoice } from '../components/QuestionContent';
+import QuestionContent, { isSourceImageChoice, matchingChoice } from '../components/QuestionContent';
 import MarkedAnswers from '../components/MarkedAnswers';
 import { DEMO_MODE } from '../api/demo';
 import PrivateImage from '../components/PrivateImage';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { getPaperQuestions, updateQuestion } from '../api/papers';
@@ -30,6 +30,8 @@ function QuestionEditor({
 }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const missingReference = question.text.startsWith('[missing-stimulus]');
+  const hasPrintedTextChoices = question.options.filter(opt => !isSourceImageChoice(opt.text)).length >= 2;
   const [edit, setEdit] = useState<EditState>({
     text: question.text,
     options: question.options.map((o) => ({ id: o.id, text: o.text, label: o.label })),
@@ -96,10 +98,25 @@ function QuestionEditor({
         )}
       </div>
 
+      {missingReference && !editing &&
+        <div className="sm:ml-10 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm" role="note">
+          <p className="font-semibold text-fg">The printed paper is missing information needed to answer this question.</p>
+          {question.explanation && <p className="mt-1 text-muted">{question.explanation}</p>}
+          <p className="mt-1 text-muted">This question is excluded from the mock test score.</p>
+        </div>}
+
+      {/* Show the printed answer figures without presenting them as the missing reference. */}
+      {missingReference && question.image_url && !editing &&
+        <div className="sm:ml-10 text-sm text-muted">
+          <p className="font-semibold">Answer figures printed in the PDF</p>
+          <PrivateImage src={question.image_url} alt={`Printed answer figures for incomplete question ${question.number}`}
+            className="mt-3 w-full max-w-2xl h-auto rounded-lg border border-fg/10" loading="lazy" />
+        </div>}
+
       {/* Question Diagram / Image if present */}
-      {question.image_url && (
+      {question.image_url && (!missingReference || editing) && (
         <div className="mb-4 sm:ml-10 p-3 bg-card rounded-2xl border-2 border-fg/10 max-w-2xl shadow-sm">
-          <div>
+          <div className="overflow-hidden">
             <PrivateImage
               src={question.image_url}
               alt={`Question ${question.number} diagram`}
@@ -110,12 +127,22 @@ function QuestionEditor({
         </div>
       )}
 
-      {/* Options */}
-      <div className="grid gap-2 sm:ml-10">
+      {!missingReference && question.image_url && question.options.some(option => isSourceImageChoice(option.text)) &&
+        <p className="sm:ml-10 text-sm text-muted">Choose by the labels in the original image, or edit this question to add text choices.</p>}
+
+      {question.explanation?.includes('source PDF prints') &&
+        <p className="sm:ml-10 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm text-fg" role="note">
+          <MathText text={question.explanation} />
+        </p>}
+
+      {/* Printed text choices remain visible for incomplete questions, without a marked answer. */}
+      {missingReference && !editing && hasPrintedTextChoices &&
+        <p className="sm:ml-10 text-sm font-semibold text-muted">Answer choices printed in the PDF</p>}
+      {(!missingReference || editing || hasPrintedTextChoices) && <div className="grid gap-2 sm:ml-10">
         {(editing ? edit.options : question.options).map((opt, oi) => {
           const isCorrect = editing
             ? opt.id === edit.correct_option_id
-            : opt.id === question.correct_option_id;
+            : !missingReference && opt.id === question.correct_option_id;
 
           return (
             <div
@@ -170,7 +197,7 @@ function QuestionEditor({
             </div>
           );
         })}
-      </div>
+      </div>}
 
       {/* Edit actions */}
       {editing && (
@@ -204,20 +231,29 @@ export default function PaperReview() {
   const { initTest } = useTestStore();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    setLoading(true);
-    const fetch = async () => {
-      try {
-        const qs = await getPaperQuestions(paperId);
-        setQuestions(qs);
-      } catch {
-        toast.error('Failed to load questions.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetch();
+  const refreshQuestions = useCallback(async (initial = false) => {
+    if (initial) setLoading(true);
+    try {
+      setQuestions(await getPaperQuestions(paperId));
+    } catch {
+      toast.error('Failed to load questions.');
+    } finally {
+      if (initial) setLoading(false);
+    }
   }, [paperId]);
+
+  useEffect(() => {
+    void refreshQuestions(true);
+    const refreshVisiblePage = () => {
+      if (document.visibilityState === 'visible') void refreshQuestions();
+    };
+    window.addEventListener('focus', refreshVisiblePage);
+    document.addEventListener('visibilitychange', refreshVisiblePage);
+    return () => {
+      window.removeEventListener('focus', refreshVisiblePage);
+      document.removeEventListener('visibilitychange', refreshVisiblePage);
+    };
+  }, [refreshQuestions]);
 
   const handleStartTest = async () => {
     // Go through the set picker so user can choose which paper set to attempt
@@ -248,13 +284,21 @@ export default function PaperReview() {
             </p>
           </div>
           {!loading && questions.length > 0 && (
-            <button
-              onClick={handleStartTest}
-              disabled={starting}
-              className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-5 py-3 bg-accent hover:bg-accenth text-onaccent font-bold rounded-xl transition-colors disabled:opacity-50"
-            >
-              Choose Shift to Test →
-            </button>
+            <div className="flex gap-2 flex-wrap">
+              <button
+                onClick={() => void refreshQuestions()}
+                className="px-5 py-3 bg-card border border-fg/20 text-fg font-bold rounded-xl hover:border-accent transition-colors"
+              >
+                Refresh questions
+              </button>
+              <button
+                onClick={handleStartTest}
+                disabled={starting}
+                className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-5 py-3 bg-accent hover:bg-accenth text-onaccent font-bold rounded-xl transition-colors disabled:opacity-50"
+              >
+                Choose Shift to Test →
+              </button>
+            </div>
           )}
         </div>
 
