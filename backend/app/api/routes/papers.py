@@ -70,7 +70,7 @@ async def upload_paper(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     title: str = Form(default=""),
-    exam_type: str = Form(...),
+    exam_type: str = Form(default=""),
     custom_exam: str = Form(default=""),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -79,7 +79,9 @@ async def upload_paper(
     settings = get_settings()
 
     selected_exam = custom_exam.strip() if exam_type == "Other" else exam_type.strip()
-    if not 2 <= len(selected_exam) <= 120:
+    if exam_type == "Other" and not selected_exam:
+        raise HTTPException(status_code=422, detail="Enter an exam name when choosing Other.")
+    if selected_exam and not 2 <= len(selected_exam) <= 120:
         raise HTTPException(status_code=422, detail="Enter an exam name between 2 and 120 characters.")
 
     ext = ""
@@ -116,7 +118,7 @@ async def upload_paper(
         filename=filename,
         file_path=file_path,
         status=PaperStatus.uploading,
-        meta=json.dumps({"selected_exam": selected_exam}),
+        meta=json.dumps({"selected_exam": selected_exam} if selected_exam else {}),
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
@@ -183,6 +185,7 @@ async def get_paper_meta(
         "warnings": meta.get("warnings", []),
         "extraction_method": meta.get("extraction_method"),
         "unkeyed_questions": meta.get("unkeyed_questions", 0),
+        "pending_verification": len(meta.get("pending_verification", [])),
         "syllabus_review": review,
     }
 
@@ -213,6 +216,9 @@ async def get_questions(
     format_text = source_formatter(paper.file_path)
     from app.services.sections import question_section
     categories = json.loads(paper.meta or "{}").get("categories", [])
+    review_meta = json.loads(paper.meta or "{}")
+    pending = set(review_meta.get("pending_verification", []))
+    source_images = review_meta.get("source_images", {})
     for q in questions:
         options_result = await db.execute(
             select(Option).where(Option.question_id == q.id).order_by(Option.label)
@@ -226,6 +232,8 @@ async def get_questions(
             "explanation": q.explanation,
             "correct_option_id": q.correct_option_id,
             "image_url": q.image_url,
+            "source_image_url": source_images.get(f"{q.paper_set or 'Paper 1'}:{q.question_number}"),
+            "needs_verification": f"{q.paper_set or 'Paper 1'}:{q.question_number}" in pending,
             "paper_set": q.paper_set,
             "section": question_section(categories, q.question_number, q.paper_set),
             "options": [{"id": o.id, "label": o.label, "option_text": format_text(o.option_text), "image_url": o.image_url, "is_correct": o.is_correct} for o in opts],
@@ -282,6 +290,25 @@ async def update_question(
         if not payload.question_text.strip():
             raise HTTPException(status_code=422, detail="Question text cannot be empty.")
         question.question_text = payload.question_text
+    review_meta = json.loads(paper.meta or "{}")
+    review_key = f"{question.paper_set or 'Paper 1'}:{question.question_number}"
+    if payload.verified_against_source:
+        if review_key not in review_meta.get("pending_verification", []):
+            raise HTTPException(status_code=422, detail="This question does not need source verification.")
+        image_only = (review_meta.get("extraction_method") == "native-colour-response-sheet"
+                      and bool(question.image_url)
+                      and all(option.option_text == f"Figure {option.label}"
+                              for option in old_options.values()))
+        if ((question.question_text.startswith("Read question ") or
+             question.question_text.startswith("Read the question ")) and not image_only or
+                any("in the source image" in option.option_text or
+                    option.option_text.startswith("Transcribe option ")
+                    for option in old_options.values())):
+            raise HTTPException(status_code=422, detail="Transcribe the question and every option from the PDF before verifying.")
+        review_meta["pending_verification"].remove(review_key)
+        paper.meta = json.dumps(review_meta, ensure_ascii=False)
+        if not review_meta["pending_verification"]:
+            paper.status = PaperStatus.ready
     if payload.explanation is not None:
         question.explanation = payload.explanation
     question.correct_option_id = correct_id
@@ -303,6 +330,8 @@ async def update_question(
         "explanation": question.explanation,
         "correct_option_id": question.correct_option_id,
         "image_url": question.image_url,
+        "source_image_url": review_meta.get("source_images", {}).get(review_key),
+        "needs_verification": review_key in review_meta.get("pending_verification", []),
         "paper_set": question.paper_set,
         "section": question_section(json.loads(paper.meta or "{}").get("categories", []), question.question_number, question.paper_set),
         "options": opts,
@@ -319,7 +348,12 @@ async def get_paper_status(
     paper = await _get_owned_paper(paper_id, current_user.id, db)
     progress_info = get_paper_progress(paper_id)
 
-    if paper.status == "ready":
+    if paper.status in ("ready", "needs_review"):
+        if paper.status == "needs_review":
+            meta = json.loads(paper.meta or "{}")
+            count = len(meta.get("pending_verification", []))
+            return {"status": "needs_review", "progress": 100,
+                    "step": f"Review {count} OCR questions against the original PDF before testing."}
         return {"status": "ready", "progress": 100, "step": "Done! Paper is ready."}
 
     if paper.status == "failed":

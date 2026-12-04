@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
 
-def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
+def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selected_exam=None):
     import fitz
     from app.services.ocr import pytesseract
     from PIL import Image
@@ -24,6 +24,8 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
     title = "Scanned paper"
     ocr_pages = []
     ticks = {}
+    pending_verification = []
+    source_images = {}
     current_section = None
     with fitz.open(pdf_path) as doc:
         if doc.needs_pass:
@@ -45,15 +47,24 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
             native, fraction_bars = fraction_words(page, native)
             native_text = " ".join(w[4] for w in native)
             if len(re.sub(r"\s", "", native_text)) >= 40 and "\ufffd" not in native_text:
+                page_ocr = False
                 scale_x, scale_y = image.width / page.rect.width, image.height / page.rect.height
                 words = [(w[4].strip(), int(w[0]*scale_x), int(w[1]*scale_y),
                           int((w[2]-w[0])*scale_x), int((w[3]-w[1])*scale_y), 100.0)
                          for w in native if w[4].strip()]
             else:
+                page_ocr = True
                 try:
-                    data = pytesseract.image_to_data(image, config="--psm 6", output_type=pytesseract.Output.DICT, timeout=90)
+                    available = pytesseract.get_languages()
+                    tamil_paper = bool(re.search("[\u0b80-\u0bff]", native_text)) or bool(selected_exam and selected_exam.upper().startswith("TNPSC"))
+                    if tamil_paper and "tam" not in available:
+                        raise ValueError("Tamil OCR data is unavailable. Install tam.traineddata before uploading this scanned Tamil paper.")
+                    ocr_language = "tam+eng" if tamil_paper else "eng"
+                    data = pytesseract.image_to_data(image, lang=ocr_language, config="--psm 6", output_type=pytesseract.Output.DICT, timeout=90)
                 except pytesseract.TesseractNotFoundError as exc:
                     raise ValueError("Scanned PDFs require Tesseract OCR. Install Tesseract on the backend and restart it.") from exc
+                except ValueError:
+                    raise
                 except Exception as exc:
                     raise ValueError(f"Page {pno + 1} could not be read with local OCR. Upload a clearer scan or searchable PDF.") from exc
                 words = [(data["text"][i].strip(), data["left"][i], data["top"][i], data["width"][i], data["height"][i], float(data["conf"][i]))
@@ -138,21 +149,43 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
                 if following_sections:
                     end = min(following_sections) - 12
                 segment = [w for w in words if y-12 <= center(w) < end]
+                review_key = f"Paper 1:{number}"
+                if page_ocr:
+                    source_crop = image.crop((0, max(0, y - 12), image.width, int(end)))
+                    source_crop.thumbnail((1800, 4000))
+                    source_name = uuid.uuid4().hex + ".png"
+                    source_crop.save(output / source_name, optimize=True)
+                    source_images[review_key] = f"/api/papers/{paper_id}/assets/{source_name}"
+                    pending_verification.append(review_key)
                 source_question = False
+                unresolved_choices = False
                 try:
                     stem, choices, tick = read_choices(segment, number, image)
                 except ValueError as exc:
                     # Formula glyphs can be positioned above/below their labels.
                     # Preserve the complete source when all choices are explicit.
                     labels = [w[0] for w in segment if re.fullmatch(r"\([A-E]\)", w[0])]
-                    if str(exc) != f"Could not read all the text for question {number}." or labels not in (
-                        ["(A)", "(B)", "(C)", "(D)"],
-                        ["(A)", "(B)", "(C)", "(D)", "(E)"],
-                    ):
-                        raise
                     source_question = True
                     stem = "Read the question and answer choices in the source image."
-                    choices = [f"Option {label} in the source image" for label in labels]
+                    if (str(exc) == f"Could not read all the text for question {number}."
+                            and labels in (["(A)", "(B)", "(C)", "(D)"],
+                                           ["(A)", "(B)", "(C)", "(D)", "(E)"])):
+                        choice_count = len(labels)
+                    else:
+                        # Preserve this question for source review. Never turn
+                        # guessed answer text into a playable mock-test item.
+                        unresolved_choices = True
+                        visible = [w[0] for w in segment]
+                        choice_count = 5 if any(re.fullmatch(r"\(?E\)|E\.|5[.)]", value) for value in visible) else 4
+                        if review_key not in source_images:
+                            source_crop = image.crop((0, max(0, y - 12), image.width, int(end)))
+                            source_crop.thumbnail((1800, 4000))
+                            source_name = uuid.uuid4().hex + ".png"
+                            source_crop.save(output / source_name, optimize=True)
+                            source_images[review_key] = f"/api/papers/{paper_id}/assets/{source_name}"
+                            pending_verification.append(review_key)
+                    choices = [f"Option ({chr(65 + index)}) in the source image"
+                               for index in range(choice_count)]
                     tick = None
                 if tick:
                     ticks[str(number)] = tick
@@ -176,7 +209,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
                     source_question = True
                     stem = "Read the question and answer choices in the source image."
                     choices = [f"Option ({chr(65 + index)}) in the source image" for index in range(len(choices))]
-                if source_question or figures or needs_visual(stem):
+                if not unresolved_choices and (source_question or figures or needs_visual(stem)):
                     clean_image = hide_printed_answers(image, segment)
                     if figures and not source_question:
                         rect = fitz.Rect(figures[0])
@@ -205,6 +238,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
             "categories": categories_from_questions(all_questions),
             "duration_minutes": duration, "unkeyed_questions": sum(not any(o["is_correct"] for o in q["options"]) for q in all_questions),
             "extraction_method": "local-text-with-figures", "source_pages": ocr_pages, "suggested_ticks": ticks,
+            "pending_verification": pending_verification, "source_images": source_images,
             "warnings": ["Review the extracted wording and choices for OCR errors. Tables and diagrams may include a source image.",
                          "Any visible source marks remain in the image and may reveal answers. Use a clean unmarked paper for a realistic test.",
                          "Only explicit printed Answer/Ans labels are read as keys. Check them in Review. Unkeyed questions are unscored; review any suggested ticks before using them for scoring."]}

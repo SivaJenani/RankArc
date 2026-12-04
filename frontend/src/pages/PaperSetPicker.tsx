@@ -239,6 +239,10 @@ export default function PaperSetPicker() {
 
         {/* 2. Exam Papers Identified & Shift Selection */}
         <div className="bg-card rounded-3xl p-4 sm:p-6 md:p-8 border border-fg/10 shadow-lg space-y-5">
+          {!!meta.pending_verification && <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="alert">
+            <p className="font-bold">{meta.pending_verification} OCR questions still need to be checked against the original PDF.</p>
+            <button onClick={handleReview} className="mt-2 font-semibold underline">Review questions</button>
+          </div>}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2 border-b border-fg/10">
             <div>
               <h2 className="m-0 text-lg font-black text-fg tracking-tight flex items-center gap-2">
@@ -287,7 +291,7 @@ export default function PaperSetPicker() {
                   </span>
                   <button
                     onClick={() => handleStartSet(ps.label)}
-                    disabled={starting !== null}
+                    disabled={starting !== null || !!meta.pending_verification}
                     className="w-full sm:w-auto justify-center px-5 py-2.5 bg-accent hover:bg-accenth text-onaccent font-black text-sm rounded-xl transition-all shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-wait flex items-center gap-2"
                   >
                     {starting === ps.label ? (

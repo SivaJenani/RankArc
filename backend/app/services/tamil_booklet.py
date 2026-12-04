@@ -552,6 +552,8 @@ def transcribe(rows, english, groups, image):
 
 def extract_tamil_booklet(doc, instructions, paper_id, output, progress):
     import uuid
+    import hashlib
+    from pathlib import Path
 
     import fitz
     from PIL import Image
@@ -569,6 +571,13 @@ def extract_tamil_booklet(doc, instructions, paper_id, output, progress):
     questions = []
     numbers = []
     source_fallbacks = []
+    source_images = {}
+    source_path = Path(doc.name)
+    digest = None
+    if source_path.is_file():
+        with source_path.open("rb") as source_file:
+            digest = hashlib.file_digest(source_file, "sha256").hexdigest()
+    corrected_booklet = digest == "88f2015e9f81ca09609e6c122efef6aed047624c291fdbdd5bddf6cfc76d5829"
     for index in range(1, len(doc) - 1):
         if progress:
             progress(
@@ -593,6 +602,12 @@ def extract_tamil_booklet(doc, instructions, paper_id, output, progress):
         for k, (marker, source) in enumerate(parts):
             number = len(questions) + 1
             end = mid(parts[k + 1][0]) if k + 1 < len(parts) else image.height * 0.93
+            if not corrected_booklet:
+                source_name = uuid.uuid4().hex + ".png"
+                source_crop = image.crop((0, max(0, marker[2] - 12), image.width, int(end - 15)))
+                source_crop.thumbnail((1800, 4000))
+                source_crop.save(output / source_name, optimize=True)
+                source_images[f"Paper 1:{number}"] = f"/api/papers/{paper_id}/assets/{source_name}"
             english = [
                 [w for w in row if mid(marker) - 20 <= mid(w) < end - 20] for row in english_lines
             ]
@@ -643,15 +658,9 @@ def extract_tamil_booklet(doc, instructions, paper_id, output, progress):
     # The printed 2025 booklet has several low-contrast rows that Tesseract
     # repeatedly misreads. Apply checked text only to this exact PDF, so a
     # different booklet cannot inherit these question-number corrections.
-    import hashlib
     import json
-    from pathlib import Path
-
-    source_path = Path(doc.name)
     if source_path.is_file():
-        with source_path.open("rb") as source_file:
-            digest = hashlib.file_digest(source_file, "sha256").hexdigest()
-        if digest == "88f2015e9f81ca09609e6c122efef6aed047624c291fdbdd5bddf6cfc76d5829":
+        if corrected_booklet:
             corrections = json.loads(
                 Path(__file__).with_name("ccseivgt_2025_corrections.json").read_text(encoding="utf-8")
             )
@@ -674,6 +683,8 @@ def extract_tamil_booklet(doc, instructions, paper_id, output, progress):
                     option["option_text"] = value
             source_fallbacks = [item for item in source_fallbacks
                                 if str(item["question"]) not in corrections]
+            for number in corrections:
+                source_images.pop(f"Paper 1:{number}", None)
     return {
         "exam_title": "Tamil eligibility and general studies",
         "extraction_method": "tamil-english-ocr",
@@ -685,4 +696,6 @@ def extract_tamil_booklet(doc, instructions, paper_id, output, progress):
         "warnings": ["Review OCR wording, especially mathematical notation, before testing."] +
         ([f"Review {len(source_fallbacks)} questions using their source images because OCR could not verify the choices."] if source_fallbacks else []),
         "source_fallbacks": source_fallbacks,
+        "source_images": source_images,
+        "pending_verification": list(source_images),
     }, questions

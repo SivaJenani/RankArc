@@ -29,6 +29,8 @@ class QuestionRead(BaseModel):
     explanation: str | None = None
     correct_option_id: int | None = None
     image_url: str | None = None
+    source_image_url: str | None = None
+    needs_verification: bool = False
     paper_set: str | None = None
     section: str | None = None
     options: list[OptionRead] = []
@@ -40,3 +42,4 @@ class QuestionUpdate(BaseModel):
     correct_option_id: int | None = None
     image_url: str | None = None
     options: list[OptionUpdate] | None = None
+    verified_against_source: bool = False

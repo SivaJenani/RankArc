@@ -8,6 +8,8 @@ function mapQuestion(raw: any): Question {
     number: raw.question_number ?? raw.number,
     text: raw.question_text ?? raw.text,
     image_url: raw.image_url ?? null,
+    source_image_url: raw.source_image_url ?? null,
+    needs_verification: raw.needs_verification ?? false,
     paper_set: raw.paper_set ?? null,
     section: raw.section ?? null,
     question_type: raw.question_type,
@@ -86,6 +88,7 @@ export const updateQuestion = async (
   if (updateData.text !== undefined) payload.question_text = updateData.text;
   if (updateData.image_url !== undefined) payload.image_url = updateData.image_url;
   if (updateData.explanation !== undefined) payload.explanation = updateData.explanation;
+  if (updateData.verified_against_source !== undefined) payload.verified_against_source = updateData.verified_against_source;
   if (updateData.correct_option_id !== undefined) payload.correct_option_id = updateData.correct_option_id;
   if (updateData.options !== undefined) {
     payload.options = updateData.options.map((o) => ({

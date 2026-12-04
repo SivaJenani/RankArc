@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import UploadZone from '../components/UploadZone';
 import { uploadPaper, getPaperStatus } from '../api/papers';
-import { getProfile } from '../api/profile';
-import { EXAM_GROUPS, isListedExam } from '../constants/exams';
+import { EXAM_GROUPS } from '../constants/exams';
 
 const STUCK_TIMEOUT_MS = 300_000; // 45s without progress = stuck
 
@@ -29,14 +28,6 @@ export default function Upload() {
   const lastProgressRef = useRef<number>(0);
   const lastProgressTimeRef = useRef<number>(Date.now());
   const navigate = useNavigate();
-
-  useEffect(() => {
-    getProfile().then((profile) => {
-      if (!profile.exam) return;
-      setExamType((current) => current || (isListedExam(profile.exam) ? profile.exam : 'Other'));
-      setCustomExam((current) => current || profile.exam);
-    }).catch(() => { /* The exam can still be selected manually. */ });
-  }, []);
 
   const resetToUploadForm = useCallback(() => {
     if (intervalRef.current) clearInterval(intervalRef.current);
@@ -84,8 +75,13 @@ export default function Upload() {
         if (res.status === 'ready' || res.status === 'needs_review') {
           clearInterval(intervalRef.current!);
           setProcessingProgress(100);
-          toast.success('Paper is ready!');
-          navigate(`/papers/${paperId}/sets`);
+          if (res.status === 'needs_review') {
+            toast.success('Paper extracted. Check its questions against the PDF.');
+            navigate(`/papers/${paperId}/review`);
+          } else {
+            toast.success('Paper is ready!');
+            navigate(`/papers/${paperId}/sets`);
+          }
         } else if (res.status === 'failed') {
           clearInterval(intervalRef.current!);
           const errMsg = res.step || 'Processing failed. Please try uploading again.';
@@ -271,17 +267,16 @@ export default function Upload() {
 
           <div>
             <label htmlFor="exam-type" className="block text-sm font-bold text-fg mb-1.5">
-              Which exam is this paper for?
+              Which exam is this paper for? <span className="font-normal text-muted">(optional)</span>
             </label>
             <select
               id="exam-type"
               value={examType}
               onChange={(event) => setExamType(event.target.value)}
-              required
               disabled={uploading}
               className="w-full px-4 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
             >
-              <option value="">Select an exam</option>
+              <option value="">Select an exam (optional)</option>
               {EXAM_GROUPS.map((group) => (
                 <optgroup key={group.label} label={group.label}>
                   {group.exams.map((exam) => <option key={exam} value={exam}>{exam}</option>)}
@@ -305,12 +300,12 @@ export default function Upload() {
                 />
               </div>
             )}
-            <p className="mt-2 text-sm text-muted">Choose the closest exam, or enter another name. The paper should identify its exam or exam authority.</p>
+            <p className="mt-2 text-sm text-muted">You can leave this blank. If you select an exam, we check it against the paper when possible.</p>
           </div>
 
           <button
             type="submit"
-            disabled={uploading || !file || !examType || (examType === 'Other' && customExam.trim().length < 2)}
+            disabled={uploading || !file || (examType === 'Other' && customExam.trim().length < 2)}
             className="w-full py-3.5 bg-accent hover:bg-accenth text-onaccent font-black rounded-xl transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {uploading ? (

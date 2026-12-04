@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime
 from typing import Any
 
@@ -27,17 +28,30 @@ def extract_meta_and_questions(raw_text, api_key="", paper_id=None):
     return extract_questions(raw_text)
 
 
-def _read_document(file_path, paper_id, settings):
+def _read_document(file_path, paper_id, settings, selected_exam=None):
     import fitz
     from app.services.parser import extract_text
     from app.services.scan_extractor import extract_scanned_paper
     from app.services.column_extractor import is_column_paper, extract_column_paper
+    from app.services.numbered_paper import extract_numbered_paper
+    from app.services.response_sheet import is_response_sheet, extract_response_sheet
     if file_path.lower().endswith(".pdf"):
         with fitz.open(file_path) as doc:
             if doc.needs_pass:
                 raise ValueError("This PDF is locked. Upload an unlocked copy.")
             if len(doc) > 300:
                 raise ValueError("Split this document into files of at most 300 pages.")
+            if is_response_sheet(doc):
+                return extract_response_sheet(file_path, paper_id, settings.upload_dir,
+                                              lambda p, s: set_paper_progress(paper_id, p, s))
+            # Searchable papers can contain diagrams and full-page adverts. Keep
+            # their native text when questions use Q1 / choices 1-5 / Answer: 1.
+            native_text = "\n".join(page.get_text() for page in doc)
+            numbered_questions = re.findall(r"(?m)^\s*Q\s*\d{1,4}\s*[.)]", native_text)
+            numbered_answers = re.findall(r"(?im)^\s*Answer\s*:\s*[1-5]\b", native_text)
+            if len(numbered_questions) >= 3 and len(numbered_answers) >= 3:
+                return extract_numbered_paper(file_path, paper_id, settings.upload_dir,
+                                              lambda p, s: set_paper_progress(paper_id, p, s))
             if is_column_paper(doc):
                 return extract_column_paper(file_path, paper_id, settings.upload_dir,
                                             lambda p, s: set_paper_progress(paper_id, p, s))
@@ -46,7 +60,7 @@ def _read_document(file_path, paper_id, settings):
             scanned = any(len(p.get_text().strip()) < 40 and bool(p.get_images()) for p in doc)
         if scanned or any_graphics:
             return extract_scanned_paper(file_path, paper_id, settings.upload_dir,
-                                        lambda p, s: set_paper_progress(paper_id, p, s))
+                                        lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
     raw = extract_text(file_path)
     if not raw.strip():
         raise ValueError("No readable content found. Upload a clearer scan, searchable PDF or DOCX.")
@@ -82,7 +96,7 @@ async def process_paper(paper_id, file_path, settings=None):
                     from app.services.exam_validation import validate_document_exam
                     set_paper_progress(paper_id, 13, "Verifying the selected exam")
                     detected_exam = await asyncio.to_thread(validate_document_exam, file_path, selected_exam)
-                meta, questions = await asyncio.to_thread(_read_document, file_path, paper_id, settings)
+                meta, questions = await asyncio.to_thread(_read_document, file_path, paper_id, settings, selected_exam)
                 if selected_exam:
                     meta.update(selected_exam=selected_exam, detected_exam=detected_exam)
                     from app.models.profile import AspirantProfile
@@ -113,10 +127,12 @@ async def process_paper(paper_id, file_path, settings=None):
                         await db.flush()
                         if option.is_correct:
                             question.correct_option_id = option.id
-                paper.status = PaperStatus.ready
+                paper.status = PaperStatus.needs_review if meta.get("pending_verification") else PaperStatus.ready
                 paper.updated_at = datetime.utcnow()
                 await db.commit()
-                set_paper_progress(paper_id, 100, f"Ready: {len(questions)} questions. Review before testing.")
+                step = (f"Review {len(meta['pending_verification'])} extracted questions against the PDF before testing."
+                        if meta.get("pending_verification") else f"Ready: {len(questions)} questions.")
+                set_paper_progress(paper_id, 100, step)
             except Exception as exc:
                 await db.rollback()
                 logger.exception("Extraction failed for paper %s", paper_id)

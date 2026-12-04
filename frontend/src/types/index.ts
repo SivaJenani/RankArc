@@ -21,6 +21,8 @@ export interface Question {
   number: number;    // mapped from question_number
   text: string;      // mapped from question_text
   image_url?: string | null;
+  source_image_url?: string | null;
+  needs_verification?: boolean;
   paper_set?: string | null;
   section?: string | null;
   options: Option[];
@@ -35,6 +37,7 @@ export interface QuestionUpdate {
   options?: { id: number; text: string; label?: string }[];
   correct_option_id?: number | null;
   explanation?: string;
+  verified_against_source?: boolean;
 }
 
 export interface Paper {
@@ -78,6 +81,7 @@ export interface PaperMeta {
   warnings?: string[];
   extraction_method?: string;
   unkeyed_questions?: number;
+  pending_verification?: number;
 }
 
 /** Payload sent to submit endpoint */

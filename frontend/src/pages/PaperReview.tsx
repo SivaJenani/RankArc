@@ -30,6 +30,7 @@ function QuestionEditor({
 }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const missingReference = question.text.startsWith('[missing-stimulus]');
   const hasPrintedTextChoices = question.options.some(opt => !!opt.image_url) ||
     question.options.filter(opt => !isSourceImageChoice(opt.text)).length >= 2;
@@ -67,6 +68,19 @@ function QuestionEditor({
     setEditing(false);
   };
 
+  const handleVerify = async () => {
+    setVerifying(true);
+    try {
+      const updated = await updateQuestion(paperId, question.id, { verified_against_source: true });
+      onUpdated(updated);
+      toast.success('Verified against the PDF.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || 'Could not verify this question.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   return (
     <div className="bg-card/80 backdrop-blur border border-fg/10 rounded-2xl p-3 sm:p-5 space-y-4 shadow-sm">
       {/* Question header */}
@@ -98,6 +112,20 @@ function QuestionEditor({
           </button>
         )}
       </div>
+
+      {question.needs_verification && <div className="sm:ml-10 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm" role="note">
+        <p className="font-semibold text-fg">Check this OCR text and every option against the original PDF.</p>
+        <p className="mt-1 text-muted">Edit any differences, then mark it verified. Mock tests stay locked until all OCR questions are checked.</p>
+        {question.source_image_url && <details className="mt-3" open>
+          <summary className="cursor-pointer font-semibold">Original PDF question</summary>
+          <PrivateImage src={question.source_image_url} alt={`Original PDF question ${question.number}`}
+            className="mt-2 w-full max-w-3xl h-auto rounded-lg bg-white" loading="lazy" />
+        </details>}
+        {!editing && <button onClick={handleVerify} disabled={verifying}
+          className="mt-3 rounded-lg bg-accent px-4 py-2 font-bold text-onaccent disabled:opacity-50">
+          {verifying ? 'Verifying…' : 'Text and options match the PDF — Verify'}
+        </button>}
+      </div>}
 
       {missingReference && !editing &&
         <div className="sm:ml-10 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm" role="note">
@@ -288,6 +316,10 @@ export default function PaperReview() {
             <p className="text-muted mt-1">
               {loading ? 'Loading questions…' : `${questions.length} questions across ${distinctShifts.length || 1} shift${distinctShifts.length > 1 ? 's' : ''} — review and edit before starting`}
             </p>
+            {!loading && questions.some(q => q.needs_verification) &&
+              <p className="mt-2 font-semibold text-amber-700" role="status">
+                {questions.filter(q => q.needs_verification).length} OCR questions need verification against the PDF before testing.
+              </p>}
           </div>
           {!loading && questions.length > 0 && (
             <div className="flex gap-2 flex-wrap">
@@ -299,7 +331,7 @@ export default function PaperReview() {
               </button>
               <button
                 onClick={handleStartTest}
-                disabled={starting}
+                disabled={starting || questions.some(q => q.needs_verification)}
                 className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-5 py-3 bg-accent hover:bg-accenth text-onaccent font-bold rounded-xl transition-colors disabled:opacity-50"
               >
                 Choose Shift to Test →
@@ -381,7 +413,7 @@ export default function PaperReview() {
           <div className="mt-8 flex justify-center">
             <button
               onClick={handleStartTest}
-              disabled={starting}
+              disabled={starting || questions.some(q => q.needs_verification)}
               className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-8 py-4 bg-accent hover:bg-accenth text-onaccent font-bold text-lg rounded-xl transition-colors disabled:opacity-50"
             >
               {starting ? 'Starting…' : 'Start Test →'}

@@ -100,6 +100,61 @@ def upload_docx(client, headers, keyed=True):
     return pid
 
 
+def test_ocr_text_requires_source_verification_before_test(api):
+    import asyncio
+    from app.db import SessionLocal
+    from app.models.paper import Paper
+
+    headers = account(api, 'ocr-review')
+    paper_id = upload_docx(api, headers)
+    question = api.get(f'/api/papers/{paper_id}/questions', headers=headers).json()[0]
+    key = f"{question['paper_set'] or 'Paper 1'}:{question['question_number']}"
+
+    async def mark_ocr():
+        async with SessionLocal() as db:
+            paper = await db.get(Paper, paper_id)
+            meta = json.loads(paper.meta)
+            meta['pending_verification'] = [key]
+            meta['source_images'] = {key: f'/api/papers/{paper_id}/assets/source.png'}
+            paper.meta = json.dumps(meta)
+            paper.status = 'needs_review'
+            await db.commit()
+
+    asyncio.run(mark_ocr())
+    response = api.get(f'/api/papers/{paper_id}/questions', headers=headers).json()[0]
+    assert response['needs_verification'] is True
+    assert response['source_image_url'].endswith('source.png')
+    assert api.post(f'/api/attempts/start/{paper_id}', headers=headers).status_code == 422
+    verified = api.put(f"/api/papers/{paper_id}/questions/{question['id']}", headers=headers,
+                       json={'verified_against_source': True})
+    assert verified.status_code == 200, verified.text
+    assert verified.json()['needs_verification'] is False
+    assert api.get(f'/api/papers/{paper_id}/status', headers=headers).json()['status'] == 'ready'
+    assert api.post(f'/api/attempts/start/{paper_id}', headers=headers).status_code == 201
+
+
+def test_upload_without_exam_selection(api, monkeypatch):
+    from app.services import exam_validation
+
+    def unexpected_validation(*_args, **_kwargs):
+        raise AssertionError('Exam validation must be skipped when no exam is selected')
+
+    monkeypatch.setattr(exam_validation, 'validate_document_exam', unexpected_validation)
+    headers = account(api, 'optional-exam')
+    doc = Document()
+    doc.add_paragraph('1. What is two plus two?')
+    doc.add_paragraph('(A) 3 (B) 4 (C) 5 (D) 6')
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    response = api.post('/api/papers/upload', headers=headers,
+                        files={'file': ('practice.docx', buffer.getvalue())},
+                        data={'title': 'Practice paper'})
+    assert response.status_code == 201, response.text
+    paper_id = response.json()['id']
+    assert api.get(f'/api/papers/{paper_id}/status', headers=headers).json()['status'] == 'ready'
+    assert api.get(f'/api/papers/{paper_id}/meta', headers=headers).json()['paper_sets'][0]['q_count'] == 1
+
+
 def test_full_flow_and_ownership(api):
     a, b = account(api, 'a'), account(api, 'b')
     pid = upload_docx(api, a)
