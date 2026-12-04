@@ -12,15 +12,16 @@ function readGroup(text: string, start: number, opening = '{', closing = '}') {
 }
 
 function spokenMath(text: string) {
-  return text.replace(/\\sqrt/g, 'square root of ').replace(/\\frac/g, 'fraction ')
+  return text.replace(/\\sqrt|√/g, ' square root of ').replace(/\\frac/g, ' fraction ')
     .replace(/[{}]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export default function MathText({ text, depth = 0 }: { text: string; depth?: number }) {
-  // A trailing area unit is commonly flattened by OCR into "cm 2".
-  // Keep the unit explicit, including when the source already supplies cm².
-  text = text.replace(/\b(mm|cm|km|m)(?:²|\^\{?2\}?|[ \t]*2)(?=$|[\n,;.)])/g, 'sq. $1');
-  const pattern = /\\frac|\\sqrt|\^|_/g;
+  // OCR can flatten area and volume units to cm2, cm 2, or cm^2.
+  text = text.replace(/\b(mm|cm|km|m)(?:\^\{?([23])\}?|[ \t]*([23])|([²³]))(?=$|[\s,;.)])/g,
+    (_match, unit: string, exponent?: string, digit?: string, superscript?: string) =>
+      `${unit}${(exponent ?? digit ?? superscript) === '2' || superscript === '²' ? '²' : '³'}`);
+  const pattern = /\\frac|\\sqrt|√|\^|_/g;
   const parts = [];
   let position = 0;
   if (depth >= 12) return <>{text}</>;
@@ -28,9 +29,9 @@ export default function MathText({ text, depth = 0 }: { text: string; depth?: nu
     if (match.index! < position) continue;
     const start = match.index! + match[0].length;
     let group = readGroup(text, start);
-    if (!group && match[0] === '^') {
+    if (!group && (match[0] === '^' || match[0] === '√' || match[0] === '\\sqrt')) {
       group = readGroup(text, start, '(', ')');
-      const simple = /^[+-]?\d+(?:\.\d+)?|^[a-zA-Z]/.exec(text.slice(start));
+      const simple = /^[+-]?\d+(?:\.\d+)?|^[a-zA-Zθπ]/.exec(text.slice(start));
       if (!group && simple) group = { value: simple[0], end: start + simple[0].length };
     }
     if (!group) continue;
@@ -43,7 +44,7 @@ export default function MathText({ text, depth = 0 }: { text: string; depth?: nu
           <span className="border-b border-current px-1 pb-0.5">{content}</span>
           <span className="px-1 pt-0.5"><MathText text={denominator.value} depth={depth + 1} /></span>
         </span>
-      : match[0] === '\\sqrt'
+      : match[0] === '\\sqrt' || match[0] === '√'
         ? <span key={`root-${match.index}`} className="inline-flex items-center align-middle" role="math" aria-label={`square root of ${spokenMath(group.value)}`}><span>√</span><span className="border-t border-current px-0.5">{content}</span></span>
         : match[0] === '_'
           ? <sub key={`subscript-${match.index}`}>{content}</sub>

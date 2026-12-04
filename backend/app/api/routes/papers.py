@@ -78,9 +78,7 @@ async def upload_paper(
     """Upload a PDF or DOCX file, persist metadata, and trigger AI processing."""
     settings = get_settings()
 
-    if exam_type not in {"TNPSC", "SSC", "UPSC", "Other"}:
-        raise HTTPException(status_code=422, detail="Select TNPSC, SSC, UPSC or Other.")
-    selected_exam = custom_exam.strip() if exam_type == "Other" else exam_type
+    selected_exam = custom_exam.strip() if exam_type == "Other" else exam_type.strip()
     if not 2 <= len(selected_exam) <= 120:
         raise HTTPException(status_code=422, detail="Enter an exam name between 2 and 120 characters.")
 
@@ -368,6 +366,11 @@ async def get_question_asset(paper_id: int, filename: str,
         Question.paper_id == paper_id,
         or_(Question.image_url == image_url, Question.image_url.like(image_url + "#crop=%")),
     ).limit(1))).first()
+    if not found:
+        found = (await db.execute(select(Option.id).join(Question, Option.question_id == Question.id).where(
+            Question.paper_id == paper_id,
+            Option.image_url == image_url,
+        ).limit(1))).first()
     if not found:
         raise HTTPException(status_code=404, detail="Image not found")
     path = Path(get_settings().upload_dir) / "questions" / filename

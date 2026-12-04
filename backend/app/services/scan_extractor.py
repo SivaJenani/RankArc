@@ -28,8 +28,8 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
     with fitz.open(pdf_path) as doc:
         if doc.needs_pass:
             raise ValueError("Upload an unlocked PDF.")
-        if len(doc) > 100:
-            raise ValueError("Please split scanned PDFs into files of at most 100 pages.")
+        if len(doc) > 300:
+            raise ValueError("Please split scanned PDFs into files of at most 300 pages.")
         for pno, page in enumerate(doc):
             if progress:
                 progress(15 + int(60 * pno / max(len(doc), 1)), f"Reading scanned page {pno + 1}/{len(doc)} with local OCR")
@@ -60,6 +60,16 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None):
                          for i in range(len(data["text"])) if data["text"][i].strip()]
             text = " ".join(w[0] for w in words)
             section_markers = page_section_markers(words)
+            if pno == 0 and re.search(r"\bccse\s*iv\s*gt\b", text, re.I):
+                cover = pytesseract.image_to_string(image, lang="tam+eng", config="--psm 3", timeout=90)
+                count = re.search(r"(?m)\b(\d{2,3})[ \t]+வினா", cover)
+                if not count:
+                    raise ValueError("Could not verify the question count on this Tamil booklet cover.")
+                from app.services.tamil_booklet import extract_tamil_booklet
+                instructions = f"contains {count[1]} questions\nTamil Eligibility\nGeneral Studies"
+                if re.search(r"மூன்று\s+மணி", cover):
+                    instructions += "\nDuration: three hours"
+                return extract_tamil_booklet(doc, instructions, paper_id, output, progress)
             if pno == 0 and re.search(r"instructions.*backside of this booklet", text, re.I):
                 last=doc[-1].get_pixmap(matrix=fitz.Matrix(2.5,2.5),alpha=False)
                 cover=Image.frombytes("RGB",(last.width,last.height),last.samples)

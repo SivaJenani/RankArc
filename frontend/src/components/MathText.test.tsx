@@ -10,11 +10,18 @@ test('renders explicit positive, negative and symbolic exponents', () => {
 test('preserves existing superscripts and ambiguous trailing digits', () => {
   expect(renderToStaticMarkup(<MathText text="x² + cm³, CO2, x2, 2026" />))
     .toBe('x² + cm³, CO2, x2, 2026');
+  expect(renderToStaticMarkup(<MathText text="2³ × 3² × 5⁴ × 7; x⁸ − 1" />))
+    .toBe('2³ × 3² × 5⁴ × 7; x⁸ − 1');
 });
 
-test('shows square centimetres explicitly for flattened and formatted area units', () => {
+test('shows area and volume units with readable superscripts', () => {
   for (const unit of ['cm 2', 'cm2', 'cm²', 'cm^2', 'cm^{2}']) {
-    expect(renderToStaticMarkup(<MathText text={`661.5√3 ${unit}`} />)).toBe('661.5√3 sq. cm');
+    const html = renderToStaticMarkup(<MathText text={`661.5√3 ${unit}`} />);
+    expect(html).toContain('aria-label="square root of 3"');
+    expect(html).toContain(' cm²');
+  }
+  for (const unit of ['cm 3', 'cm3', 'cm³', 'cm^3', 'cm^{3}']) {
+    expect(renderToStaticMarkup(<MathText text={`1800 ${unit}`} />)).toBe('1800 cm³');
   }
   expect(renderToStaticMarkup(<MathText text="21 cm radius; x2; cm 20; cm³" />))
     .toBe('21 cm radius; x2; cm 20; cm³');
@@ -36,6 +43,17 @@ test('renders nested radicals and algebraic fractions without exposing markup', 
   expect(html).toContain('x³ − y³');
   expect(html).toContain('x² + xy + y²');
   expect(html).not.toMatch(/\\(?:frac|sqrt)/);
+});
+
+test('gives printed radical signs a visible bar over the complete radicand', () => {
+  const simple = renderToStaticMarkup(<MathText text="√5 sin θ + √0.09" />);
+  expect(simple).toContain('aria-label="square root of 5"');
+  expect(simple).toContain('aria-label="square root of 0.09"');
+  expect(simple).toContain('border-t border-current');
+  const grouped = renderToStaticMarkup(<MathText text="√(4 + 2√3)" />);
+  expect(grouped).toContain('aria-label="square root of 4 + 2 square root of 3"');
+  expect(grouped).toContain('aria-label="square root of 3"');
+  expect(grouped).not.toContain('√(');
 });
 
 test('leaves incomplete math markup readable', () => {

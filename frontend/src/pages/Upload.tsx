@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import UploadZone from '../components/UploadZone';
 import { uploadPaper, getPaperStatus } from '../api/papers';
 import { getProfile } from '../api/profile';
+import { EXAM_GROUPS, isListedExam } from '../constants/exams';
 
 const STUCK_TIMEOUT_MS = 300_000; // 45s without progress = stuck
 
@@ -32,7 +33,7 @@ export default function Upload() {
   useEffect(() => {
     getProfile().then((profile) => {
       if (!profile.exam) return;
-      setExamType((current) => current || (['TNPSC', 'SSC', 'UPSC'].includes(profile.exam) ? profile.exam : 'Other'));
+      setExamType((current) => current || (isListedExam(profile.exam) ? profile.exam : 'Other'));
       setCustomExam((current) => current || profile.exam);
     }).catch(() => { /* The exam can still be selected manually. */ });
   }, []);
@@ -281,9 +282,12 @@ export default function Upload() {
               className="w-full px-4 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
             >
               <option value="">Select an exam</option>
-              {['TNPSC', 'SSC', 'UPSC', 'Other'].map((exam) => (
-                <option key={exam} value={exam}>{exam}</option>
+              {EXAM_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.exams.map((exam) => <option key={exam} value={exam}>{exam}</option>)}
+                </optgroup>
               ))}
+              <option value="Other">Other exam (enter name)</option>
             </select>
             {examType === 'Other' && (
               <div className="mt-4">
@@ -301,7 +305,7 @@ export default function Upload() {
                 />
               </div>
             )}
-            <p className="mt-2 text-sm text-muted">The exam name must appear in the paper's heading. Papers that do not match your selection will be rejected.</p>
+            <p className="mt-2 text-sm text-muted">Choose the closest exam, or enter another name. The paper should identify its exam or exam authority.</p>
           </div>
 
           <button

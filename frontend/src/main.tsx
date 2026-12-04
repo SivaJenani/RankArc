@@ -5,6 +5,7 @@ import { Toaster } from 'react-hot-toast';
 import './styles.css';
 import Navbar from './components/Navbar';
 import ThemeToggle from './components/ThemeToggle';
+import BackToTop from './components/BackToTop';
 import ProtectedRoute from './components/ProtectedRoute';
 import Battle from './pages/Battle';
 import Landing from './pages/Landing';
@@ -52,7 +53,7 @@ function App() {
     <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/history" element={<History/>}/>
    </Route>}
    <Route path="*" element={<Navigate to="/" replace/>}/>
-  </Routes><Toaster position="top-right" toastOptions={{style:{fontFamily:'Inter, sans-serif',fontWeight:600,fontSize:'14px',borderRadius:'12px'},success:{duration:3000},error:{duration:5000}}}/>
+  </Routes><BackToTop/><Toaster position="top-right" toastOptions={{style:{fontFamily:'Inter, sans-serif',fontWeight:600,fontSize:'14px',borderRadius:'12px'},success:{duration:3000},error:{duration:5000}}}/>
  </BrowserRouter>;
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>);

@@ -5,9 +5,14 @@ from app.services.exam_validation import _heading, validate_exam_text
 
 @pytest.mark.parametrize("text, selected, expected", [
     ("Tamil Nadu Public Service Commission\nGroup IV", "TNPSC", "TNPSC"),
+    ("Tamil Nadu Public Service Commission\nGroup IV", "TNPSC Group 4", "TNPSC"),
+    ("வினாத்தொகுப்பு எண் : CCSEIVGT/2025", "TNPSC Group 4", "TNPSC"),
     ("STAFF SELECTION COMMISSION", "SSC", "SSC"),
+    ("STAFF SELECTION COMMISSION\nCombined Graduate Level", "SSC CGL", "SSC"),
     ("Union Public Service Commission", "UPSC", "UPSC"),
-    ("NEET UG 2026", "NEET UG", "NEET UG"),
+    ("Railway Recruitment Board\nNTPC", "RRB NTPC", "RRB"),
+    ("National Eligibility cum Entrance Test (UG)", "NEET UG", "NEET"),
+    ("Joint Entrance Examination (Main)", "JEE Main", "JEE"),
     ("SSC CGL", "Staff Selection Commission", "SSC"),
 ])
 def test_matching_exam(text, selected, expected):
@@ -16,11 +21,12 @@ def test_matching_exam(text, selected, expected):
 
 @pytest.mark.parametrize("text, selected, message", [
     ("SSC CGL", "TNPSC", "but you selected"),
+    ("SSC CGL", "TNPSC Group 4", "but you selected"),
     ("UPSC", "NEET", "but you selected"),
     ("General knowledge", "TNPSC", "could not identify"),
     ("TNPSC and SSC", "TNPSC", "multiple exams"),
     ("CLASSICAL", "SSC", "could not identify"),
-    ("NEET UG", "JEE", "could not identify"),
+    ("NEET UG", "JEE", "but you selected"),
 ])
 def test_rejected_exam(text, selected, message):
     with pytest.raises(ValueError, match=message):

@@ -31,7 +31,8 @@ function QuestionEditor({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const missingReference = question.text.startsWith('[missing-stimulus]');
-  const hasPrintedTextChoices = question.options.filter(opt => !isSourceImageChoice(opt.text)).length >= 2;
+  const hasPrintedTextChoices = question.options.some(opt => !!opt.image_url) ||
+    question.options.filter(opt => !isSourceImageChoice(opt.text)).length >= 2;
   const [edit, setEdit] = useState<EditState>({
     text: question.text,
     options: question.options.map((o) => ({ id: o.id, text: o.text, label: o.label })),
@@ -138,7 +139,7 @@ function QuestionEditor({
       {/* Printed text choices remain visible for incomplete questions, without a marked answer. */}
       {missingReference && !editing && hasPrintedTextChoices &&
         <p className="sm:ml-10 text-sm font-semibold text-muted">Answer choices printed in the PDF</p>}
-      {(!missingReference || editing || hasPrintedTextChoices) && <div className="grid gap-2 sm:ml-10">
+      {(!missingReference || editing || hasPrintedTextChoices) && <div className={`grid gap-2 sm:ml-10 ${question.options.some(opt => !!opt.image_url) ? 'sm:grid-cols-2 max-w-2xl' : ''}`}>
         {(editing ? edit.options : question.options).map((opt, oi) => {
           const isCorrect = editing
             ? opt.id === edit.correct_option_id
@@ -159,22 +160,27 @@ function QuestionEditor({
                 {opt.label || String.fromCharCode(65 + oi)}
               </span>
 
-              {editing ? (
-                <input
-                  value={opt.text}
-                  onChange={(e) =>
-                    setEdit((s) => ({
-                      ...s,
-                      options: s.options.map((o) =>
-                        o.id === opt.id ? { ...o, text: e.target.value } : o
-                      ),
-                    }))
-                  }
-                  className="flex-1 min-w-0 w-full text-sm bg-transparent border-none focus:outline-none text-fg font-medium"
-                />
-              ) : (
-                <span className="flex-1 text-sm text-fg font-medium"><MathText text={matchingChoice(question.text, opt.text)} /></span>
-              )}
+              <div className="flex-1 min-w-0 text-sm text-fg font-medium">
+                {editing ? (
+                  <input
+                    value={opt.text}
+                    onChange={(e) =>
+                      setEdit((s) => ({
+                        ...s,
+                        options: s.options.map((o) =>
+                          o.id === opt.id ? { ...o, text: e.target.value } : o
+                        ),
+                      }))
+                    }
+                    className="w-full text-sm bg-transparent border-none focus:outline-none text-fg font-medium"
+                  />
+                ) : !isSourceImageChoice(opt.text) &&
+                  <MathText text={matchingChoice(question.text, opt.text)} />}
+                {question.options[oi]?.image_url &&
+                  <PrivateImage src={question.options[oi].image_url!}
+                    alt={`Answer figure ${opt.label} for question ${question.number}`}
+                    className="max-w-[220px] w-full h-auto object-contain" loading="lazy" />}
+              </div>
 
               {editing && (
                 <button

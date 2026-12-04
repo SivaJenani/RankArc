@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { getProfile, saveProfile } from '../api/profile';
 import { useAuthStore } from '../store/authStore';
+import { EXAM_GROUPS, isListedExam } from '../constants/exams';
 
 export default function Profile() {
   const user = useAuthStore((state) => state.user);
@@ -19,7 +20,7 @@ export default function Profile() {
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     getProfile().then((profile) => {
-      setExam(['TNPSC', 'SSC', 'UPSC', ''].includes(profile.exam) ? profile.exam : 'Other');
+      setExam(!profile.exam || isListedExam(profile.exam) ? profile.exam : 'Other');
       setCustomExam(profile.exam);
       setSavedExam(profile.exam);
       setFilename(profile.syllabus_filename);
@@ -58,7 +59,12 @@ export default function Profile() {
                 <label htmlFor="aspirant-exam" className="block font-semibold mb-2">Which exam are you preparing for?</label>
                 <select id="aspirant-exam" className={inputClass} value={exam} onChange={(event) => setExam(event.target.value)} required>
                   <option value="">Choose your target exam</option>
-                  {['TNPSC', 'SSC', 'UPSC', 'Other'].map((name) => <option key={name}>{name}</option>)}
+                  {EXAM_GROUPS.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.exams.map((name) => <option key={name} value={name}>{name}</option>)}
+                    </optgroup>
+                  ))}
+                  <option value="Other">Other exam (enter name)</option>
                 </select>
               </div>
               {exam === 'Other' && <div><label htmlFor="aspirant-custom" className="block font-semibold mb-2">Exam name</label><input id="aspirant-custom" className={inputClass} value={customExam} onChange={(event) => setCustomExam(event.target.value)} minLength={2} maxLength={120} required /></div>}

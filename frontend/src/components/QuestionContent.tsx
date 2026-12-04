@@ -218,6 +218,30 @@ function PatternCompletionDiagram() {
   </div>;
 }
 
+function SourceDiagram({ name }: { name: 'paper20-q2' | 'paper20-q20' | 'paper20-q21' | 'paper20-q23' }) {
+  const questionLabels = name === 'paper20-q2' ? ['question']
+    : name === 'paper20-q23' ? ['x'] : ['i', 'ii', 'iii', 'iv'];
+  const answerLabels = name === 'paper20-q23' ? ['a', 'b', 'c', 'd']
+    : name === 'paper20-q2' ? ['a', 'b', 'c', 'd'] : ['a', 'b', 'c', 'd', 'e'];
+  const figure = (label: string, caption: string) => <figure key={label} className="m-0 flex flex-col items-center gap-1">
+    <img src={`/diagrams/${name}-${label}.png`} alt={`${caption} diagram`}
+      className="h-36 w-auto max-w-full object-contain" loading="lazy" />
+    <figcaption className="text-sm text-muted">{caption}</figcaption>
+  </figure>;
+  return <div className="space-y-4">
+    <div>
+      <p className="mb-2 text-sm font-semibold">{name === 'paper20-q23' ? 'Figure X' : 'Question figures'}</p>
+      <div className="flex flex-wrap gap-3">{questionLabels.map(label => figure(label,
+        label === 'question' || label === 'x' ? '' : `(${label})`))}</div>
+    </div>
+    <div>
+      <p className="mb-2 text-sm font-semibold">Answer figures</p>
+      <div className="flex flex-wrap gap-3">{answerLabels.map((label, index) => figure(label,
+        name === 'paper20-q23' ? `(${index + 1})` : `(${label.toUpperCase()})`))}</div>
+    </div>
+  </div>;
+}
+
 export interface MatchRow {
   letter: string;
   left: string;
@@ -253,7 +277,7 @@ export function matchingLists(text: string) {
   const titleLines = title.split('\n');
   const headers = titleLines[titleLines.length-1].split('\t');
   return { title: headers.length === 2 ? titleLines.slice(0,-1).join('\n') : title,
-    rows, headers: headers.length === 2 ? headers : ['Column A', 'Column B'] };
+    rows, headers: headers.length === 2 ? headers : [] };
 }
 
 export function matchingChoice(text: string, choice: string): string {
@@ -298,9 +322,7 @@ export default function QuestionContent({ text }: { text: string }) {
   const original = /\[source-diagram:(paper20-q(?:2|20|21|23))\]/.exec(text);
   if (original) return <div className="space-y-4">
     {text.slice(0, original.index).trim() && <QuestionContent text={text.slice(0, original.index).trim()} />}
-    <img src={`/diagrams/${original[1]}-original.png`}
-      alt={`Original diagram and answer figures for question ${original[1].split('-q')[1]} from the uploaded PDF`}
-      className="block h-auto w-full max-w-2xl rounded-lg bg-white" loading="lazy" />
+    <SourceDiagram name={original[1] as 'paper20-q2' | 'paper20-q20' | 'paper20-q21' | 'paper20-q23'} />
     {text.slice(original.index + original[0].length).trim() &&
       <QuestionContent text={text.slice(original.index + original[0].length).trim()} />}
   </div>;
@@ -462,8 +484,8 @@ export default function QuestionContent({ text }: { text: string }) {
   return <div className="min-w-0 space-y-3">
     <p><MathText text={match.title} /></p>
     <table aria-label="Lists to match" className="w-full table-fixed border-collapse text-left text-sm">
-      <thead><tr>{match.headers.map(label =>
-        <th key={label} scope="col" className="border border-fg/20 bg-fg/5 px-3 py-2">{label}</th>)}</tr></thead>
+      {match.headers.length > 0 && <thead><tr>{match.headers.map(label =>
+        <th key={label} scope="col" className="border border-fg/20 bg-fg/5 px-3 py-2">{label}</th>)}</tr></thead>}
       <tbody>{match.rows.map(({ letter, left, right }, i) => <tr key={letter}>
         <td className="border border-fg/20 px-3 py-2 align-top"><b>({letter})</b> <MathText text={left} /></td>
         <td className="border border-fg/20 px-3 py-2 align-top"><b>{i+1}.</b> <MathText text={right} /></td>

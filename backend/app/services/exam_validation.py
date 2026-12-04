@@ -4,9 +4,20 @@ import unicodedata
 
 
 ALIASES = {
-    "TNPSC": ("tnpsc", "tamil nadu public service commission", "tamilnadu public service commission", "தமிழ்நாடு அரசுப் பணியாளர் தேர்வாணையம்"),
+    "TNPSC": ("tnpsc", "tamil nadu public service commission", "tamilnadu public service commission", "தமிழ்நாடு அரசுப் பணியாளர் தேர்வாணையம்", "ccseivgt", "ccse iv gt", "ccse iv", "combined civil services examination iv"),
     "SSC": ("ssc", "staff selection commission"),
     "UPSC": ("upsc", "union public service commission"),
+    "RRB": ("rrb", "railway recruitment board", "railway recruitment boards"),
+    "IBPS": ("ibps", "institute of banking personnel selection"),
+    "SBI": ("sbi", "state bank of india"),
+    "RBI": ("rbi", "reserve bank of india"),
+    "LIC": ("lic", "life insurance corporation"),
+    "NEET": ("neet", "national eligibility cum entrance test"),
+    "JEE": ("jee", "joint entrance examination"),
+    "CUET": ("cuet", "common university entrance test"),
+    "UGC NET": ("ugc net", "university grants commission national eligibility test"),
+    "GATE": ("gate", "graduate aptitude test in engineering"),
+    "CTET": ("ctet", "central teacher eligibility test"),
 }
 
 SSC_SECTIONS = {"general intelligence reasoning", "general intelligence and reasoning",
@@ -23,11 +34,22 @@ def normalize(value: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", unicodedata.normalize("NFKC", value).casefold()).split())
 
 
+def exam_family(selected: str) -> str:
+    selected_normalized = normalize(selected)
+    if selected_normalized.startswith("csir ugc net"):
+        return "UGC NET"
+    for key, aliases in ALIASES.items():
+        names = (key, *aliases)
+        if any(selected_normalized == normalize(name) or
+               selected_normalized.startswith(normalize(name) + " ") for name in names):
+            return key
+    return selected
+
+
 def validate_exam_text(text: str, selected: str) -> str:
     normalized = f" {normalize(text)} "
     selected_normalized = normalize(selected)
-    expected = next((key for key, aliases in ALIASES.items()
-                     if selected_normalized in [normalize(alias) for alias in aliases]), selected)
+    expected = exam_family(selected)
     detected = [key for key, aliases in ALIASES.items()
                 if any(f" {normalize(alias)} " in normalized for alias in aliases)]
     headings = {normalize(line) for line in text.splitlines()}

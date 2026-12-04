@@ -38,9 +38,7 @@ async def save_profile(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if exam_type not in {"TNPSC", "SSC", "UPSC", "Other"}:
-        raise HTTPException(422, "Select TNPSC, SSC, UPSC or Other.")
-    exam = custom_exam.strip() if exam_type == "Other" else exam_type
+    exam = custom_exam.strip() if exam_type == "Other" else exam_type.strip()
     if not 2 <= len(exam) <= 120:
         raise HTTPException(422, "Enter an exam name between 2 and 120 characters.")
     text = None
