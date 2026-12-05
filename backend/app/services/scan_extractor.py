@@ -20,11 +20,14 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
     output.mkdir(parents=True, exist_ok=True)
     all_questions = []
     expected = 1
+    set_no = 1
+    set_sizes = {}
     duration = None
     title = "Scanned paper"
     ocr_pages = []
     ticks = {}
     pending_verification = []
+    continuation_pages = []
     source_images = {}
     current_section = None
     with fitz.open(pdf_path) as doc:
@@ -112,7 +115,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
             numbered_prefix = re.compile(r"[^\w\d]*(\d{1,4})[.,:)]")
             has_numbered_prefix = any(
                 (match := numbered_prefix.fullmatch(word))
-                and int(match[1]) == expected
+                and int(match[1]) in ({expected, 1} if expected > 3 else {expected})
                 and confidence >= 20 and x < image.width * .15
                 for word, x, y, w, h, confidence in words
             )
@@ -126,8 +129,15 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                 )
                 if match and not inside_line and confidence >= 20 and x < image.width * .15 and y < image.height * .91:
                     number = int(match[1])
+                    # Compilations hold several shifts: numbering restarts at 1 near
+                    # the top of a page or right under a new shift/paper heading.
+                    heading_above = re.search(r"shift|held\s+on|paper|section", phrase(clean_words(
+                        [w for w in words if y - 120 < center(w) < y - 2])), re.I) if y > image.height * .2 else True
+                    if number == 1 and expected > 3 and heading_above:
+                        set_no += 1
+                        expected = 1
                     if number == expected:
-                        candidates.append((number, y, h))
+                        candidates.append((number, y, h, set_no))
                         expected += 1
                     elif number > expected and number <= expected + 5:
                         raise ValueError(f"OCR could not locate question {expected} before {number} on page {pno + 1}. Upload a clearer scan; no partial test was saved.")
@@ -135,7 +145,11 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                 if section_markers:
                     current_section = section_markers[-1][1]
                 if all_questions and re.search(r"\([A-E]\)", text):
-                    raise ValueError(f"Could not locate question boundaries on page {pno + 1}. Please review this page.")
+                    # Usually the options of a question that started on the previous page.
+                    # That question is kept with its source image; note the page for review.
+                    ocr_pages.append({"page": pno + 1, "questions": 0, "skipped": "continuation of previous page"})
+                    continuation_pages.append(pno + 1)
+                    continue
                 ocr_pages.append({"page": pno + 1, "questions": 0, "skipped": "no numbered questions"})
                 continue
             # A shared passage before the page's first question accompanies every crop.
@@ -148,7 +162,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
             graphics = [drawing["rect"] for drawing in page.get_drawings()
                         if "rect" in drawing and tuple(drawing["rect"]) not in fraction_bars + radical_strokes]
             graphics.extend(info["bbox"] for info in page.get_image_info())
-            for i, (number, y, height) in enumerate(candidates):
+            for i, (number, y, height, qset) in enumerate(candidates):
                 preceding_sections = [name for position, name in section_markers if position < y]
                 if preceding_sections:
                     current_section = preceding_sections[-1]
@@ -157,7 +171,8 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                 if following_sections:
                     end = min(following_sections) - 12
                 segment = [w for w in words if y-12 <= center(w) < end]
-                review_key = f"Paper 1:{number}"
+                paper_label = f"Paper {qset}"
+                review_key = f"{paper_label}:{number}"
                 if page_ocr:
                     source_crop = image.crop((0, max(0, y - 12), image.width, int(end)))
                     source_crop.thumbnail((1800, 4000))
@@ -233,7 +248,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                 all_questions.append({"question_number": number,
                     "section": current_section,
                     "question_text": (leading + "\n\n" + stem) if leading else stem,
-                    "question_type": "mcq", "paper_set": "Paper 1", "image_url": image_url,
+                    "question_type": "mcq", "paper_set": paper_label, "image_url": image_url,
                     "options": [{"label": chr(65+j), "option_text": value, "is_correct": chr(65+j) == key}
                                 for j,value in enumerate(choices)], "explanation": None})
             ocr_pages.append({"page": pno + 1, "questions": len(candidates)})
@@ -242,12 +257,13 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
         if not all_questions:
             raise ValueError("No safely numbered questions located in this scan. Upload a clearer or searchable PDF.")
     n = len(all_questions)
-    meta = {"exam_title": title, "paper_sets": [{"label": "Paper 1", "q_count": n}],
+    meta = {"exam_title": title, "paper_sets": [{"label": f"Paper {k}", "q_count": sum(q["paper_set"] == f"Paper {k}" for q in all_questions)} for k in range(1, set_no + 1) if any(q["paper_set"] == f"Paper {k}" for q in all_questions)],
             "categories": categories_from_questions(all_questions),
             "duration_minutes": duration, "unkeyed_questions": sum(not any(o["is_correct"] for o in q["options"]) for q in all_questions),
-            "extraction_method": "local-text-with-figures", "source_pages": ocr_pages, "suggested_ticks": ticks,
+            "extraction_method": "local-text-with-figures", "source_pages": ocr_pages, "continuation_pages": continuation_pages, "suggested_ticks": ticks,
             "pending_verification": pending_verification, "source_images": source_images,
             "warnings": ["Review the extracted wording and choices for OCR errors. Tables and diagrams may include a source image.",
                          "Any visible source marks remain in the image and may reveal answers. Use a clean unmarked paper for a realistic test.",
+                         *([f"Page(s) {', '.join(map(str, continuation_pages))} continue questions from the previous page. Check those questions' options against the PDF."] if continuation_pages else []),
                          "Only explicit printed Answer/Ans labels are read as keys. Check them in Review. Unkeyed questions are unscored; review any suggested ticks before using them for scoring."]}
     return meta, all_questions
