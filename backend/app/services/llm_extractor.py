@@ -28,7 +28,7 @@ def extract_meta_and_questions(raw_text, api_key="", paper_id=None):
     return extract_questions(raw_text)
 
 
-def _read_document(file_path, paper_id, settings, selected_exam=None):
+def _read_document_primary(file_path, paper_id, settings, selected_exam=None):
     import fitz
     from app.services.parser import extract_text
     from app.services.scan_extractor import extract_scanned_paper
@@ -66,6 +66,55 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
         raise ValueError("No readable content found. Upload a clearer scan, searchable PDF or DOCX.")
     set_paper_progress(paper_id, 75, "Splitting questions and preserving options")
     return extract_questions(raw)
+
+
+_FATAL_HINTS = ("locked", "unlocked", "password", "split", "at most 300")
+
+
+def _read_document(file_path, paper_id, settings, selected_exam=None):
+    """Try the specialised reader first, then simpler readers, so one parser's
+    bug or strict layout rule never blocks a valid upload."""
+    try:
+        return _read_document_primary(file_path, paper_id, settings, selected_exam)
+    except Exception as first:
+        if not file_path.lower().endswith(".pdf") or any(h in str(first).lower() for h in _FATAL_HINTS):
+            raise
+        logger.warning("Primary reader failed (%s: %s); trying fallbacks", type(first).__name__, first)
+        failures = [first]
+
+        def plain_text():
+            from app.services.parser import extract_text
+            raw = extract_text(file_path)
+            if not raw.strip():
+                raise ValueError("No readable text.")
+            return extract_questions(raw)
+
+        def scanned():
+            from app.services.scan_extractor import extract_scanned_paper
+            return extract_scanned_paper(file_path, paper_id, settings.upload_dir,
+                                         lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
+
+        def ocr_tolerant():
+            from app.services.ocr_fallback import ocr_pdf_text
+            raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
+                               tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")))
+            meta, questions = extract_questions(raw, tolerant=True)
+            meta["extraction_method"] = "column-aware-ocr"
+            meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
+            return meta, questions
+
+        for name, reader in (("plain-text", plain_text), ("scan", scanned), ("ocr-text", ocr_tolerant)):
+            try:
+                set_paper_progress(paper_id, 40, f"Trying another reader ({name})")
+                return reader()
+            except Exception as exc:
+                logger.warning("Fallback %s failed: %s", name, exc)
+                failures.append(exc)
+        # Report the most useful message: the first readable ValueError, else the crash.
+        for exc in failures:
+            if isinstance(exc, ValueError):
+                raise exc
+        raise failures[0]
 
 
 async def process_paper(paper_id, file_path, settings=None):
