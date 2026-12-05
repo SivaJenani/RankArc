@@ -42,9 +42,17 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
             from app.services.math_text import pdf_words
             native = pdf_words(page)
             from app.services.radicals import radical_words
-            native, radical_strokes = radical_words(page, native)
+            try:
+                native, radical_strokes = radical_words(page, native)
+            except Exception:
+                logger.warning("Radical recovery skipped on page %s", pno + 1, exc_info=True)
+                radical_strokes = []
             from app.services.fractions import fraction_words
-            native, fraction_bars = fraction_words(page, native)
+            try:
+                native, fraction_bars = fraction_words(page, native)
+            except Exception:
+                logger.warning("Fraction recovery skipped on page %s", pno + 1, exc_info=True)
+                fraction_bars = []
             native_text = " ".join(w[4] for w in native)
             if len(re.sub(r"\s", "", native_text)) >= 40 and "\ufffd" not in native_text:
                 page_ocr = False
@@ -138,7 +146,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                 leading = ""
             scale = image.height / page.rect.height
             graphics = [drawing["rect"] for drawing in page.get_drawings()
-                        if tuple(drawing["rect"]) not in fraction_bars + radical_strokes]
+                        if "rect" in drawing and tuple(drawing["rect"]) not in fraction_bars + radical_strokes]
             graphics.extend(info["bbox"] for info in page.get_image_info())
             for i, (number, y, height) in enumerate(candidates):
                 preceding_sections = [name for position, name in section_markers if position < y]
