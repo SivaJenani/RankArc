@@ -219,11 +219,17 @@ async def get_questions(
     review_meta = json.loads(paper.meta or "{}")
     pending = set(review_meta.get("pending_verification", []))
     source_images = review_meta.get("source_images", {})
-    for q in questions:
-        options_result = await db.execute(
-            select(Option).where(Option.question_id == q.id).order_by(Option.label)
+    opts_by_q: dict[int, list] = {}
+    if questions:
+        all_opts = await db.execute(
+            select(Option)
+            .where(Option.question_id.in_([x.id for x in questions]))
+            .order_by(Option.question_id, Option.label)
         )
-        opts = options_result.scalars().all()
+        for o in all_opts.scalars().all():
+            opts_by_q.setdefault(o.question_id, []).append(o)
+    for q in questions:
+        opts = opts_by_q.get(q.id, [])
         out.append(QuestionRead.model_validate({
             "id": q.id,
             "question_number": q.question_number,
