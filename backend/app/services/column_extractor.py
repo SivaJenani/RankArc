@@ -355,6 +355,16 @@ def _render(page, rect, image_type, words_in_rect=()):
     factor = min(5.0, max(2.0, 900 / max(rect.width, 1)))
     pix = page.get_pixmap(matrix=fitz.Matrix(factor, factor), clip=rect, alpha=False)
     crop = image_type.frombytes('RGB', (pix.width, pix.height), pix.samples)
+    try:
+        from PIL import ImageDraw
+        masks = [w for w in page.get_text("words", clip=rect) if w[4] == "DIAGRAM_OR_GEOMETRIC"]
+        if masks:
+            draw = ImageDraw.Draw(crop)
+            for w in masks:
+                draw.rectangle((int((w[0] - rect.x0) * factor) - 3, int((w[1] - rect.y0) * factor) - 3,
+                                int((w[2] - rect.x0) * factor) + 3, int((w[3] - rect.y0) * factor) + 3), fill="white")
+    except Exception:
+        pass
     image_words = [(w[4], int((w[0] - rect.x0) * factor), int((w[1] - rect.y0) * factor),
                     int((w[2] - w[0]) * factor), int((w[3] - w[1]) * factor), 100) for w in words_in_rect]
     return hide_printed_answers(crop, image_words) if image_words else crop
@@ -364,6 +374,16 @@ def _finish(entry, doc, paper_id, output, image_type, printed_key=None):
     from app.services import figure_clean
     entry = dict(entry)
     rects = _region_rects(entry, doc)
+    fitted = []
+    for page_index, col, rect in rects:
+        try:
+            header, footer = _margins(doc).get(page_index, (0, doc[page_index].rect.height))
+            boxes = [w for w, r in zip(entry["words"], entry["regions"]) if r[0] == page_index and r[1] == col]
+            rect = figure_clean.fit_region(doc[page_index], rect, boxes, header, footer)
+        except Exception:
+            pass
+        fitted.append((page_index, col, rect))
+    rects = fitted
     # Real tables become table markup; figures are cropped on their own.
     table_blocks = []
     figure_crops = []
@@ -400,6 +420,11 @@ def _finish(entry, doc, paper_id, output, image_type, printed_key=None):
     answer = ANSWER.search(phrase([(w[4],) for w in words]))
     key = printed_key or (answer[1].upper() if answer else None)
     stem = phrase([(w[4],) for w in words[:markers[0][0] if markers else None]]).strip()
+    # The printed answer key and placeholder tokens never belong in the question text.
+    stem = re.split(r"\bAns:\s*(?:[A-D]\b)?", stem, maxsplit=1, flags=re.I)[0]
+    stem = re.sub(r"(?:\(\s*[A-D]\s*\)\s*)+$", "", stem).strip()
+    if re.fullmatch(r"(?:\(\s*[A-D]\s*\)\s*)*", stem) or re.fullmatch(r"[\W\d_]*", stem):
+        stem = ""
     if table_blocks and stem:
         stem = stem + "\n\n" + "\n\n".join(markup for _, markup in sorted(table_blocks))
     choices = []
