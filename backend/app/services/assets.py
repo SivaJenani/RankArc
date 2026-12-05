@@ -45,3 +45,81 @@ async def restore_asset(filename, upload_dir, db):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(row.content)
     return path
+
+
+_MAX_KEPT_BYTES = 40 * 1024 * 1024
+_RESUME_TASKS = []
+
+
+async def store_paper_file(paper_id, file_path):
+    """Keep the upload in the database until processing ends (files up to 40 MB)."""
+    import asyncio
+
+    from app.db import SessionLocal
+    from app.models.asset import PaperFile
+    try:
+        path = Path(file_path)
+        if not path.is_file() or path.stat().st_size > _MAX_KEPT_BYTES:
+            return False
+        data = await asyncio.to_thread(path.read_bytes)
+        async with SessionLocal() as db:
+            await db.merge(PaperFile(paper_id=paper_id, content=data))
+            await db.commit()
+        return True
+    except Exception:
+        logger.exception("Could not keep the upload for restart recovery")
+        return False
+
+
+async def drop_paper_file(paper_id):
+    from sqlalchemy import delete
+
+    from app.db import SessionLocal
+    from app.models.asset import PaperFile
+    try:
+        async with SessionLocal() as db:
+            await db.execute(delete(PaperFile).where(PaperFile.paper_id == paper_id))
+            await db.commit()
+    except Exception:
+        logger.exception("Could not remove the kept upload")
+
+
+async def resume_unfinished():
+    """After a restart, run again every upload that was cut off. One at a time."""
+    import asyncio
+    import json
+
+    from app.config import get_settings
+    from app.db import SessionLocal
+    from app.models.asset import PaperFile
+    from app.models.paper import Paper, PaperStatus
+    from app.services.llm_extractor import process_paper, set_paper_progress
+    settings = get_settings()
+    try:
+        async with SessionLocal() as db:
+            papers = (await db.execute(
+                select(Paper).where(Paper.status.in_([PaperStatus.uploading, PaperStatus.processing]))
+            )).scalars().all()
+            todo = []
+            for paper in papers:
+                row = await db.get(PaperFile, paper.id)
+                if row is None or not paper.file_path:
+                    meta = json.loads(paper.meta or "{}")
+                    meta["processing_error"] = ("Processing was interrupted by a server restart and the file was not kept. "
+                                                "Please upload it again.")
+                    paper.meta = json.dumps(meta)
+                    paper.status = PaperStatus.failed
+                    continue
+                path = Path(paper.file_path)
+                if not path.is_file():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(row.content)
+                todo.append((paper.id, str(path)))
+            await db.commit()
+        for paper_id, path in todo:
+            set_paper_progress(paper_id, 5, "Resuming after a server restart")
+            _RESUME_TASKS.append(asyncio.create_task(process_paper(paper_id, path, settings)))
+        if todo:
+            logger.info("Resumed %s unfinished upload(s)", len(todo))
+    except Exception:
+        logger.exception("Could not resume unfinished uploads")
