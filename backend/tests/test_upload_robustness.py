@@ -32,3 +32,11 @@ def test_tolerant_mode_keeps_readable_questions():
     meta, questions = extract_questions(text, tolerant=True)
     assert [q["question_number"] for q in questions] == [1, 3]
     assert "2" in meta["warnings"][0]
+
+
+def test_repeated_numbering_under_one_heading_becomes_separate_parts():
+    block = "\n".join(f"{n}. Q{n}?\n(A) a\n(B) b\n(C) c\n(D) d" for n in (1, 2, 3))
+    text = f"(Held On: 9 Sep 2024 Shift-1)\n{block}\n{block}\n"
+    meta, questions = extract_questions(text)
+    assert len(questions) == 6
+    assert len({q["paper_set"] for q in questions}) == 2
