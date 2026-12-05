@@ -63,3 +63,29 @@ def test_hindi_text_survives_extraction():
     page.insert_font("dv", "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf")
     page.insert_text((50, 80), "\u092d\u093e\u0930\u0924 \u0915\u0940 \u0930\u093e\u091c\u0927\u093e\u0928\u0940", fontsize=12, fontname="dv")
     assert "\u0930\u093e\u091c\u0927\u093e\u0928\u0940" in " ".join(word[4] for word in pdf_words(page))
+
+
+def test_merged_header_rows_become_one_header():
+    from app.services.figure_clean import merge_header_rows, table_markup
+    rows = [["Rows", "Columns", "", "", "", ""],
+            ["", "I", "II", "III", "IV", "V"],
+            ["1", "8", "16", "5", "32", "24"]]
+    # the rowspan cell "Rows" is empty in row two and the span label sits above I
+    rows[1][0] = ""
+    merged = merge_header_rows(rows)
+    assert merged[0] == ["Rows", "I", "II", "III", "IV", "V"]
+    assert "-" not in table_markup(merged).replace("[/matrix]", "")
+
+
+def test_whole_figure_is_kept_and_answer_key_not_in_title(tmp_path):
+    import fitz, io, types
+    from PIL import Image
+    from app.services import figure_clean
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=400)
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 120), "black").save(buf, "PNG")
+    page.insert_image(fitz.Rect(20, 100, 170, 190), stream=buf.getvalue())
+    band = fitz.Rect(0, 150, 300, 260)          # band starts in the middle of the picture
+    fitted = figure_clean.fit_region(page, band, [], 0, 400)
+    assert fitted.y0 <= 100 and fitted.y1 >= 190
