@@ -4,7 +4,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-QUESTION_START = re.compile(r"^\s*(?:Q(?:uestion)?\s*\.?\s*)?\d{1,4}\s*[.)、:]\s*", re.I)
+QUESTION_START = re.compile(r"^\s*(?:(?:Q(?:uestion)?\s*\.?\s*)\d{1,4}(?:\s*[.)、:]|\s+(?=\S))|\d{1,4}\s*[.)、:])\s*", re.I)
 
 
 def _pdf_lines(page):
@@ -24,7 +24,11 @@ def _pdf_lines(page):
     left = any(line[0] < mid - 25 for line in starts)
     right = any(line[0] > mid - 10 for line in starts)
     # Independent question starts in each column, not just options spread across a row.
-    columns = left and right and not any(l[0] < mid - 25 and l[2] > mid + 25 for l in lines)
+    height = page.rect.height
+    # Titles, headers and footers legitimately span both columns.
+    spanning = [l for l in lines if l[0] < mid - 25 and l[2] > mid + 25
+                and .08 * height < l[1] < .92 * height]
+    columns = left and right and not spanning
     if columns:
         lines.sort(key=lambda line: (line[0] >= mid - 10, round(line[1], 1), line[0]))
     else:
