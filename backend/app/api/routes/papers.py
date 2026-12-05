@@ -407,8 +407,9 @@ async def get_question_asset(paper_id: int, filename: str,
         ).limit(1))).first()
     if not found:
         raise HTTPException(status_code=404, detail="Image not found")
-    path = Path(get_settings().upload_dir) / "questions" / filename
-    if not path.is_file():
+    from app.services.assets import restore_asset
+    path = await restore_asset(filename, get_settings().upload_dir, db)
+    if path is None:
         raise HTTPException(status_code=404, detail="Image no longer available. This preview uses temporary storage.")
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, no-store"})
 
