@@ -13,18 +13,21 @@ def radical_words(page, words):
     for drawing in page.get_drawings(extended=True):
         level = drawing.get("level", 0)
         clips = {key: value for key, value in clips.items() if key < level}
-        if drawing["type"] == "clip":
-            clips[level] = drawing["scissor"]
+        if drawing.get("type") == "clip":
+            if "scissor" in drawing:
+                clips[level] = drawing["scissor"]
             continue
-        if "rect" not in drawing:
+        # Group/mask entries from extended drawings carry no path items.
+        if "rect" not in drawing or not drawing.get("items"):
             continue
         rect = fitz.Rect(drawing["rect"])
         for clip in clips.values():
             rect &= clip
         if not 4 < rect.height < 30 or not 6 < rect.width < 120:
             continue
-        curves = [item for item in drawing["items"] if item[0] == "c"]
-        roofs = [item for item in drawing["items"] if item[0] == "l"
+        items = drawing["items"]
+        curves = [item for item in items if item[0] == "c"]
+        roofs = [item for item in items if item[0] == "l"
                  and abs(item[1].y - rect.y0) < 1
                  and abs(item[2].y - rect.y0) < 1
                  and abs(item[2].x - item[1].x) > rect.height * .4]
