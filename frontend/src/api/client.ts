@@ -17,9 +17,14 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (!DEMO_MODE && error.response?.status === 401) {
+    const url = String(error.config?.url || '');
+    const isAuthCall = url.includes('/api/auth/login') || url.includes('/api/auth/register');
+    if (!DEMO_MODE && error.response?.status === 401 && !isAuthCall) {
       localStorage.removeItem('rankly_token');
-      window.location.href = '/login';
+      sessionStorage.setItem('rankly_session_expired', '1');
+      if (!['/login', '/register'].includes(window.location.pathname)) {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   }
