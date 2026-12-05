@@ -29,6 +29,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
     pending_verification = []
     continuation_pages = []
     source_images = {}
+    hindi_scan = {}
     current_section = None
     with fitz.open(pdf_path) as doc:
         if doc.needs_pass:
@@ -71,6 +72,13 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                     if tamil_paper and "tam" not in available:
                         raise ValueError("Tamil OCR data is unavailable. Install tam.traineddata before uploading this scanned Tamil paper.")
                     ocr_language = "tam+eng" if tamil_paper else "eng"
+                    if not tamil_paper:
+                        # Bilingual English+Hindi scans: decide once from the first scanned page.
+                        if "hindi" not in hindi_scan:
+                            from app.services.ocr import devanagari_scan
+                            hindi_scan["hindi"] = devanagari_scan(image)
+                        if hindi_scan["hindi"]:
+                            ocr_language = "hin+eng"
                     data = pytesseract.image_to_data(image, lang=ocr_language, config="--psm 6", output_type=pytesseract.Output.DICT, timeout=90)
                 except pytesseract.TesseractNotFoundError as exc:
                     raise ValueError("Scanned PDFs require Tesseract OCR. Install Tesseract on the backend and restart it.") from exc
