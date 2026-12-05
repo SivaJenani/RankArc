@@ -24,6 +24,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.on_event("startup")
+async def _resume_cut_off_uploads():
+    import asyncio
+    from app.services.assets import resume_unfinished
+    app.state.resume_task = asyncio.create_task(resume_unfinished())
+
+
 # Routers
 app.include_router(health_router)
 app.include_router(auth_router, prefix="/api/auth")
