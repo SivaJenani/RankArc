@@ -212,6 +212,8 @@ async def process_paper(paper_id, file_path, settings=None):
                 paper.status = PaperStatus.needs_review if meta.get("pending_verification") else PaperStatus.ready
                 paper.updated_at = datetime.utcnow()
                 await db.commit()
+                from app.services.assets import persist_assets
+                await persist_assets(settings.upload_dir)
                 step = (f"Review {len(meta['pending_verification'])} extracted questions against the PDF before testing."
                         if meta.get("pending_verification") else f"Ready: {len(questions)} questions.")
                 set_paper_progress(paper_id, 100, step)
