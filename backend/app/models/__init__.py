@@ -1,3 +1,4 @@
+from app.models.asset import QuestionAsset
 from app.models.attempt import Attempt, AttemptAnswer
 from app.models.exam import Exam
 from app.models.marking_scheme import MarkingScheme
@@ -16,5 +17,6 @@ __all__ = [
     "Paper",
     "PaperStatus",
     "Question",
+    "QuestionAsset",
     "User",
 ]
