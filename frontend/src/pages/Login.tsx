@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { login as loginApi, getMe } from '../api/auth';
@@ -10,6 +10,13 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const { login } = useAuthStore();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (sessionStorage.getItem('rankly_session_expired')) {
+      sessionStorage.removeItem('rankly_session_expired');
+      toast.error('Your session ended. Please sign in again. If you have no account here yet, create one with Sign up.', { duration: 8000 });
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
