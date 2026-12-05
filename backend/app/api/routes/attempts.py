@@ -97,6 +97,19 @@ async def get_attempt_questions(
     return await _test_questions(db, rows.all())
 
 
+async def _options_by_question(db, question_ids):
+    """Fetch options for many questions in one query (avoids one round trip per question)."""
+    out: dict[int, list] = {}
+    if not question_ids:
+        return out
+    rows = await db.execute(
+        select(Option).where(Option.question_id.in_(question_ids)).order_by(Option.question_id, Option.label)
+    )
+    for o in rows.scalars().all():
+        out.setdefault(o.question_id, []).append(o)
+    return out
+
+
 async def _test_questions(db, questions):
     from app.services.math_text import source_formatter
     paper = await db.get(Paper, questions[0].paper_id) if questions else None
@@ -105,11 +118,9 @@ async def _test_questions(db, questions):
     categories = json.loads(paper.meta or "{}").get("categories", []) if paper else []
     # Build question list WITHOUT revealing correct answers
     questions_out: list[dict] = []
+    _opts_by_q = await _options_by_question(db, [x.id for x in questions])
     for q in questions:
-        opts_result = await db.execute(
-            select(Option).where(Option.question_id == q.id).order_by(Option.label)
-        )
-        opts = opts_result.scalars().all()
+        opts = _opts_by_q.get(q.id, [])
         # Hide is_correct and correct_option_id
         safe_opts = [
             OptionRead(id=o.id, label=o.label, option_text=format_text(o.option_text), image_url=o.image_url, is_correct=False)
@@ -255,16 +266,17 @@ async def get_attempt_result(
     from app.services.math_text import source_formatter
     paper = await db.get(Paper, attempt.paper_id)
     format_text = source_formatter(paper.file_path if paper else None)
+    _qs = (await db.execute(
+        select(Question).where(Question.id.in_([a.question_id for a in attempt_answers]), Question.paper_id == attempt.paper_id)
+    )).scalars().all() if attempt_answers else []
+    _q_by_id = {x.id: x for x in _qs}
+    _opts_by_q = await _options_by_question(db, list(_q_by_id))
     for aa in attempt_answers:
-        q_result = await db.execute(select(Question).where(Question.id == aa.question_id, Question.paper_id == attempt.paper_id))
-        question: Question | None = q_result.scalar_one_or_none()
+        question: Question | None = _q_by_id.get(aa.question_id)
         if not question:
             continue
 
-        opts_result = await db.execute(
-            select(Option).where(Option.question_id == question.id).order_by(Option.label)
-        )
-        opts = opts_result.scalars().all()
+        opts = _opts_by_q.get(question.id, [])
         opts_read = [OptionRead.model_validate(o).model_copy(update={"option_text": format_text(o.option_text)}) for o in opts]
 
         answer_items.append(
