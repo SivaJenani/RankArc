@@ -4,7 +4,7 @@ from collections import Counter
 from typing import Any
 from app.services.sections import section_heading, categories_from_questions
 
-Q_START = re.compile(r"(?m)^[ \t]*(?:Q(?:uestion)?[ \t]*\.?[ \t]*)?(\d{1,4})[ \t]*[.)、:][ \t]*(?=\S|$)", re.I)
+Q_START = re.compile(r"(?m)^[ \t]*(?:(?:Q(?:uestion)?[ \t]*\.?[ \t]*)(\d{1,4})(?:[ \t]*[.)、:]|[ \t]+(?=\S))|(\d{1,4})[ \t]*[.)、:])[ \t]*(?=\S|$)", re.I)
 OPTION = re.compile(r"(?<!\S)(?:\(([A-Ea-e1-5])\)|([A-Ea-e])[.)\]:])[ \t]*")
 ANSWER = re.compile(r"\b(?:Ans(?:wer)?(?:\s+key)?|Correct\s+(?:answer|option))\s*[:.\-]?\s*(?:Option\s*)?\(?([A-Ea-e1-5])\)?\b", re.I)
 KEY_HEADING = re.compile(r"(?im)^\s*(?:answer\s+key|answers|solutions)\s*:?[ \t]*$")
@@ -48,7 +48,7 @@ def parse_block(number: int, body: str) -> dict | None:
             "explanation": explanation, "options": options}
 
 
-def extract_questions(raw_text: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def extract_questions(raw_text: str, tolerant: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     raw_text = raw_text.replace("\r\n", "\n").replace("\xa0", " ")
     key_match = KEY_HEADING.search(raw_text)
     key = {}
@@ -73,7 +73,7 @@ def extract_questions(raw_text: str) -> tuple[dict[str, Any], list[dict[str, Any
     last_num = None
     last_explicit = None
     for i, start in enumerate(starts):
-        number = int(start.group(1))
+        number = int(start.group(1) or start.group(2))
         if number < 1:
             continue
         end = starts[i + 1].start() if i + 1 < len(starts) else len(body)
@@ -117,7 +117,10 @@ def extract_questions(raw_text: str) -> tuple[dict[str, Any], list[dict[str, Any
         raise ValueError("A shared answer key is ambiguous across multiple sets. Upload one set with its key at a time.")
     if not questions:
         raise ValueError("No complete multiple-choice questions found. Use numbered questions with options A-D (or (1)-(4)).")
-    if skipped:
+    if skipped and tolerant:
+        warnings.append(f"Could not read question(s) {', '.join(map(str, skipped[:20]))} automatically. "
+                        "They are missing from this paper. Re-upload a clearer copy or add them in Review.")
+    elif skipped:
         # Partial success must never quietly become a shorter, apparently complete exam.
         raise ValueError(f"Could not safely split question(s) {', '.join(map(str, skipped[:12]))}. Check their numbering/options or upload a clearer file.")
     unknown = sum(not any(o["is_correct"] for o in q["options"]) for q in questions)
