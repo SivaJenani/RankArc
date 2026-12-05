@@ -45,6 +45,7 @@ def ocr_pdf_text(pdf_path, progress=None, tamil=False):
     from app.services.ocr import pytesseract
     from PIL import Image
     pages = []
+    hindi_state = {}
     lang = "tam+eng" if tamil and "tam" in pytesseract.get_languages() else "eng"
     with fitz.open(pdf_path) as doc:
         for pno, page in enumerate(doc):
@@ -58,11 +59,18 @@ def ocr_pdf_text(pdf_path, progress=None, tamil=False):
             pix = page.get_pixmap(matrix=fitz.Matrix(2.5, 2.5), colorspace=fitz.csGRAY, alpha=False)
             image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
             del pix
+            if lang == "eng" and "hindi" not in hindi_state:
+                from app.services.ocr import devanagari_scan
+                hindi_state["hindi"] = devanagari_scan(image)
+            if lang == "eng" and hindi_state.get("hindi"):
+                page_lang = "hin+eng"
+            else:
+                page_lang = lang
             cut = _gutter(image)
             # The right column starts where the empty band ends.
             parts = [image] if cut is None else [image.crop((0, 0, cut[1], image.height)),
                                                  image.crop((cut[1] - 3, 0, image.width, image.height))]
-            text = "\n".join(pytesseract.image_to_string(part, lang=lang, config="--psm 4", timeout=90)
+            text = "\n".join(pytesseract.image_to_string(part, lang=page_lang, config="--psm 4", timeout=90)
                              for part in parts)
             pages.append(text)
             del image, parts
