@@ -1,5 +1,6 @@
 """Last-resort reader for PDFs the strict readers reject: column-aware local OCR
 (Tesseract only, no new dependencies) feeding the tolerant text parser."""
+import gc
 import re
 
 
@@ -53,8 +54,10 @@ def ocr_pdf_text(pdf_path, progress=None, tamil=False):
             if len(re.sub(r"\s", "", native)) >= 40 and "\ufffd" not in native:
                 pages.append(native)
                 continue
-            pix = page.get_pixmap(matrix=fitz.Matrix(2.5, 2.5), alpha=False)
-            image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            # Grayscale keeps one page near 4MB, which matters on 512MB hosts.
+            pix = page.get_pixmap(matrix=fitz.Matrix(2.5, 2.5), colorspace=fitz.csGRAY, alpha=False)
+            image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+            del pix
             cut = _gutter(image)
             # The right column starts where the empty band ends.
             parts = [image] if cut is None else [image.crop((0, 0, cut[1], image.height)),
@@ -62,6 +65,9 @@ def ocr_pdf_text(pdf_path, progress=None, tamil=False):
             text = "\n".join(pytesseract.image_to_string(part, lang=lang, config="--psm 4", timeout=90)
                              for part in parts)
             pages.append(text)
+            del image, parts
+            page = None
+            gc.collect()
     text = "\n".join(pages)
     # Common OCR damage to option markers: {A) [B) (O) etc.
     text = re.sub(r"(?m)(^|\s)[\{\[\(]\s*([A-Ea-e])\s*[\)\}\]]", r"\1(\2)", text)
