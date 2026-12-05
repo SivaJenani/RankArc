@@ -69,14 +69,59 @@ def _read_document_primary(file_path, paper_id, settings, selected_exam=None):
     return extract_questions(raw)
 
 
-_FATAL_HINTS = ("locked", "unlocked", "password", "split", "at most 300")
+_FATAL_HINTS = ("pdf is locked", "unlocked", "password protected", "at most 300")
+
+
+def _fallback_readers(file_path, paper_id, settings, selected_exam):
+    def plain_text():
+        from app.services.parser import extract_text
+        raw = extract_text(file_path)
+        if not raw.strip():
+            raise ValueError("No readable text.")
+        return extract_questions(raw)
+
+    def scanned():
+        from app.services.scan_extractor import extract_scanned_paper
+        return extract_scanned_paper(file_path, paper_id, settings.upload_dir,
+                                     lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
+
+    def ocr_tolerant():
+        from app.services.ocr_fallback import ocr_pdf_text
+        raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
+                           tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")))
+        meta, questions = extract_questions(raw, tolerant=True)
+        meta["extraction_method"] = "column-aware-ocr"
+        meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
+        return meta, questions
+
+    return (("plain-text", plain_text), ("scan", scanned), ("ocr-text", ocr_tolerant))
 
 
 def _read_document(file_path, paper_id, settings, selected_exam=None):
     """Try the specialised reader first, then simpler readers, so one parser's
     bug or strict layout rule never blocks a valid upload."""
+    import gc
     try:
-        return _read_document_primary(file_path, paper_id, settings, selected_exam)
+        result = _read_document_primary(file_path, paper_id, settings, selected_exam)
+        if not (file_path.lower().endswith(".pdf") and result[0].get("continuation_pages")):
+            return result
+        # Pages that only continue earlier questions suggest a layout the scan reader
+        # may under-read. Keep the best of the readers by question count.
+        best = result
+        gc.collect()
+        for name, reader in _fallback_readers(file_path, paper_id, settings, selected_exam):
+            if name == "scan":
+                continue
+            try:
+                set_paper_progress(paper_id, 40, f"Double-checking with another reader ({name})")
+                candidate = reader()
+                if len(candidate[1]) > len(best[1]):
+                    best = candidate
+            except Exception as exc:
+                logger.warning("Cross-check reader %s failed: %s", name, exc)
+            finally:
+                gc.collect()
+        return best
     except Exception as first:
         if not file_path.lower().endswith(".pdf") or any(h in str(first).lower() for h in _FATAL_HINTS):
             raise
@@ -85,31 +130,8 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
         scan_ran = any("scan_extractor" in frame.filename for frame in traceback.extract_tb(first.__traceback__))
         first.__traceback__ = None
         failures = [first]
-        import gc
         gc.collect()
-
-        def plain_text():
-            from app.services.parser import extract_text
-            raw = extract_text(file_path)
-            if not raw.strip():
-                raise ValueError("No readable text.")
-            return extract_questions(raw)
-
-        def scanned():
-            from app.services.scan_extractor import extract_scanned_paper
-            return extract_scanned_paper(file_path, paper_id, settings.upload_dir,
-                                         lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
-
-        def ocr_tolerant():
-            from app.services.ocr_fallback import ocr_pdf_text
-            raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
-                               tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")))
-            meta, questions = extract_questions(raw, tolerant=True)
-            meta["extraction_method"] = "column-aware-ocr"
-            meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
-            return meta, questions
-
-        for name, reader in (("plain-text", plain_text), ("scan", scanned), ("ocr-text", ocr_tolerant)):
+        for name, reader in _fallback_readers(file_path, paper_id, settings, selected_exam):
             if name == "scan" and scan_ran:
                 continue  # the scan reader already ran and failed; do not repeat the OCR
             try:
