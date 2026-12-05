@@ -126,6 +126,8 @@ async def upload_paper(
     await db.commit()
     await db.refresh(paper)
 
+    from app.services.assets import store_paper_file
+    await store_paper_file(paper.id, file_path)
     background_tasks.add_task(process_paper, paper.id, file_path, settings)
 
     return PaperRead(
