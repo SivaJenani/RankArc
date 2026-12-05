@@ -217,6 +217,8 @@ async def process_paper(paper_id, file_path, settings=None):
                 step = (f"Review {len(meta['pending_verification'])} extracted questions against the PDF before testing."
                         if meta.get("pending_verification") else f"Ready: {len(questions)} questions.")
                 set_paper_progress(paper_id, 100, step)
+                from app.services.assets import drop_paper_file
+                await drop_paper_file(paper_id)
             except Exception as exc:
                 await db.rollback()
                 logger.exception("Extraction failed for paper %s", paper_id)
@@ -233,3 +235,5 @@ async def process_paper(paper_id, file_path, settings=None):
                     paper.meta = json.dumps(failure_meta)
                     await db.commit()
                 set_paper_progress(paper_id, 0, reason)
+                from app.services.assets import drop_paper_file
+                await drop_paper_file(paper_id)
