@@ -84,6 +84,7 @@ def find_region_tables(page, rect):
         except Exception:
             continue
         rows = [[" ".join((cell or "").split()) for cell in row] for row in rows]
+        rows = merge_header_rows(rows)
         if len(rows) < 2 or max(len(row) for row in rows) < 2:
             continue
         if any(len(row) != len(rows[0]) for row in rows):
@@ -98,6 +99,33 @@ def find_region_tables(page, rect):
             continue
         tables.append((tuple(box), rows))
     return tables
+
+
+def merge_header_rows(rows):
+    """Fold a two-row header with merged cells into one row.
+
+    A cell spanning several columns (or two rows) comes out of the PDF reader
+    as one filled cell followed by empty ones. When the second row fills the
+    gaps, the sub-labels (I, II, III...) are the real column headers and the
+    spanning label above them is dropped. If the header still has holes after
+    this, the caller falls back to an image.
+    """
+    if len(rows) < 3 or not rows[0] or len(rows[0]) != len(rows[1]):
+        return rows
+    first, second = rows[0], rows[1]
+    if all(first):
+        return rows
+    if not any(not c for c in first) or sum(bool(c) for c in first) < 1:
+        return rows
+    merged = []
+    for top, bottom in zip(first, second):
+        if top and bottom:
+            merged.append(bottom)       # spanning label above, real header below
+        else:
+            merged.append(bottom or top)
+    if not all(merged):
+        return rows
+    return [merged] + rows[2:]
 
 
 def table_markup(rows):
@@ -139,6 +167,63 @@ def find_region_figure(page, rect, tables, margin_top, margin_bottom):
     if union.width < 25 or union.height < 25 or union.width > width * 1.02 and union.height > rect.height * .9:
         return None
     return union
+
+
+def fit_region(page, rect, word_boxes, header, footer):
+    """Grow rect to hold whole figures it touches, then trim empty space.
+
+    Images and drawings that cross the question band are never clipped: the
+    band grows to their full bounding box (with padding). Page-wide
+    backgrounds and watermarks are ignored. Empty space and stray page
+    numbers below the last content are trimmed.
+    """
+    import fitz
+    col_left = rect.x0
+    col_right = rect.x1
+    pieces = []
+    try:
+        for info in page.get_image_info():
+            pieces.append(fitz.Rect(info["bbox"]))
+        for d in page.get_drawings():
+            r = d["rect"]
+            if r.width >= 3 or r.height >= 3:
+                pieces.append(fitz.Rect(r))
+    except Exception:
+        pieces = []
+    big_w = page.rect.width * .9
+    big_h = page.rect.height * .4
+    own = []
+    for r in pieces:
+        if r.is_empty or r.width > big_w or r.height > big_h:
+            continue
+        cx = (r.x0 + r.x1) / 2
+        if not (col_left - 2 <= cx <= col_right + 2):
+            continue
+        if r.y1 <= header or r.y0 >= footer:
+            continue
+        inter = r & rect
+        if inter.is_empty or inter.get_area() < r.get_area() * .2:
+            continue
+        own.append(r)
+    grown = fitz.Rect(rect)
+    for r in own:
+        grown |= r
+    grown.x0 = max(grown.x0, col_left - 6)
+    grown.x1 = min(grown.x1, col_right + 6)
+    grown.y0 = max(grown.y0, header, 0)
+    grown.y1 = min(grown.y1, footer, page.rect.height)
+    content = None
+    for r in own:
+        content = fitz.Rect(r) if content is None else content | r
+    for w in word_boxes:
+        wr = fitz.Rect(w[:4])
+        if (wr & grown).is_empty:
+            continue
+        content = wr if content is None else content | wr
+    if content is None:
+        return grown
+    trimmed = fitz.Rect(grown.x0, max(grown.y0, content.y0 - 2), grown.x1, min(grown.y1, content.y1 + 6))
+    return trimmed if trimmed.height > 12 else grown
 
 
 def figure_words(words, bbox, hits):
