@@ -92,10 +92,12 @@ def extract_questions(raw_text: str, tolerant: bool = False) -> tuple[dict[str, 
             implicit = 1
             last_num = None
         if last_num is not None and number <= last_num:
-            if explicit:
-                raise ValueError(f"Question {number} repeats in {explicit}. Split repeated sections into separate files.")
+            # Numbering restarted under the same heading (several shifts in one file):
+            # keep every question in a separate part instead of rejecting the file.
             implicit += 1
         group = explicit or f"Paper {implicit}"
+        if explicit and implicit > 1:
+            group = f"{explicit} (part {implicit})"
         if (group, number) in seen:
             raise ValueError(f"Duplicate question {number} in {group}. Please check numbering.")
         seen.add((group, number))
