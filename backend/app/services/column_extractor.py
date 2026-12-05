@@ -304,7 +304,92 @@ def _flag_missing_diagram(question):
         option["is_correct"] = False
 
 
+_MARGINS = {}
+
+
+def _margins(doc):
+    key = id(doc)
+    if key not in _MARGINS:
+        _MARGINS.clear()
+        try:
+            from app.services.figure_clean import page_margins
+            _MARGINS[key] = page_margins(doc)
+        except Exception:
+            _MARGINS[key] = {}
+    return _MARGINS[key]
+
+
+def _region_rects(entry, doc):
+    """Clip rectangle of each (page, column) a question occupies, without page headers/footers."""
+    import fitz
+    margins = _margins(doc)
+    regions = []
+    for page_index, col, _, _ in entry["regions"]:
+        if (page_index, col) not in regions:
+            regions.append((page_index, col))
+    result = []
+    for page_index, col in regions:
+        page = doc[page_index]
+        y_values = [(top, bottom) for p, c, top, bottom in entry["regions"] if p == page_index and c == col]
+        left = col * page.rect.width / 2
+        top = min(v[0] for v in y_values)
+        bottom = max(v[1] for v in y_values)
+        if (page_index, col) == entry['anchor'][:2]:
+            top = min(top, entry['anchor'][2])
+            bottom = max(bottom, entry['end'][2])
+        rect = page.rect & fitz.Rect(left, max(0, top - 8), left + page.rect.width / 2,
+                                     min(page.rect.height, bottom + 8))
+        if (page_index, col) == entry['anchor'][:2] and entry['end'][2] < page.rect.height:
+            rect.y1 = min(rect.y1, entry['end'][2] - 4)
+        header, footer = margins.get(page_index, (0, page.rect.height))
+        if rect.y0 < header < rect.y1 - 6:
+            rect.y0 = header
+        if rect.y1 > footer > rect.y0 + 6:
+            rect.y1 = footer
+        result.append((page_index, col, rect))
+    return result
+
+
+def _render(page, rect, image_type, words_in_rect=()):
+    import fitz
+    factor = min(5.0, max(2.0, 900 / max(rect.width, 1)))
+    pix = page.get_pixmap(matrix=fitz.Matrix(factor, factor), clip=rect, alpha=False)
+    crop = image_type.frombytes('RGB', (pix.width, pix.height), pix.samples)
+    image_words = [(w[4], int((w[0] - rect.x0) * factor), int((w[1] - rect.y0) * factor),
+                    int((w[2] - w[0]) * factor), int((w[3] - w[1]) * factor), 100) for w in words_in_rect]
+    return hide_printed_answers(crop, image_words) if image_words else crop
+
+
 def _finish(entry, doc, paper_id, output, image_type, printed_key=None):
+    from app.services import figure_clean
+    entry = dict(entry)
+    rects = _region_rects(entry, doc)
+    # Real tables become table markup; figures are cropped on their own.
+    table_blocks = []
+    figure_crops = []
+    drop = set()
+    for page_index, col, rect in rects:
+        page = doc[page_index]
+        header, footer = _margins(doc).get(page_index, (0, page.rect.height))
+        try:
+            tables = figure_clean.find_region_tables(page, rect)
+            figure = figure_clean.find_region_figure(page, rect, tables, header, footer)
+        except Exception:
+            tables, figure = [], None
+        hits = [i for i, w in enumerate(entry["words"])
+                if entry["regions"][i][0] == page_index and entry["regions"][i][1] == col]
+        for bbox, rows in tables:
+            inside = [i for i in hits if figure_clean._inside_center(entry["words"][i], bbox)]
+            if inside:
+                drop.update(inside)
+                table_blocks.append((min(entry["words"][i][1] for i in inside), figure_clean.table_markup(rows)))
+        if figure is not None:
+            drop |= figure_clean.figure_words(entry["words"], figure, [i for i in hits if i not in drop])
+            figure_crops.append((page_index, figure))
+    if drop:
+        keep = [i for i in range(len(entry["words"])) if i not in drop]
+        entry["words"] = [entry["words"][i] for i in keep]
+        entry["regions"] = [entry["regions"][i] for i in keep]
     words = entry["words"]
     markers = [(i, LABEL.fullmatch(w[4])[1]) for i, w in enumerate(words) if LABEL.fullmatch(w[4])]
     # Direction lists may contain earlier letter labels. The answer labels are
@@ -315,6 +400,8 @@ def _finish(entry, doc, paper_id, output, image_type, printed_key=None):
     answer = ANSWER.search(phrase([(w[4],) for w in words]))
     key = printed_key or (answer[1].upper() if answer else None)
     stem = phrase([(w[4],) for w in words[:markers[0][0] if markers else None]]).strip()
+    if table_blocks and stem:
+        stem = stem + "\n\n" + "\n\n".join(markup for _, markup in sorted(table_blocks))
     choices = []
     for index, (start, label) in enumerate(markers):
         end = markers[index+1][0] if index < 3 else len(words)
@@ -324,41 +411,29 @@ def _finish(entry, doc, paper_id, output, image_type, printed_key=None):
     lengths = sorted(len(value) for value in choices if value)
     typical = lengths[len(lengths) // 2] if lengths else 0
     choices = ["" if _contaminated_choice(value, typical) else value for value in choices]
+    plain_stem = re.sub(r"\[(matrix|table)\].*?\[/\1\]", "", stem, flags=re.S)
     incomplete = (not markers or not stem or not all(choices)
                   or re.search(r"\b(?:if|when)\s*,|\bvalue\s+of\s*[.?,]|\[Take\s*\]",
-                               stem, re.I))
+                               plain_stem, re.I))
     if not stem:
         stem = "Read the question in the source image."
     choices = [value or f"Option ({label}) in the source image" for label, value in zip("ABCD", choices + [''] * 4)]
     image_url = None
-    # Image also preserves graphics, tables and unknown embedded font glyphs.
-    if incomplete or '\ufffd' in stem + ''.join(choices) or re.search(r'\b(matrix|diagram|figure|graph|table)\b', stem, re.I):
-        regions = []
-        for page_index, col, _, _ in entry["regions"]:
-            key_region = (page_index, col)
-            if key_region not in regions:
-                regions.append(key_region)
-        crops = []
-        for page_index, col in regions:
-            page = doc[page_index]
-            y_values = [(top, bottom) for p, c, top, bottom in entry["regions"] if p == page_index and c == col]
-            left = col * page.rect.width / 2
-            top = min(v[0] for v in y_values)
-            bottom = max(v[1] for v in y_values)
-            if (page_index, col) == entry['anchor'][:2]:
-                top = min(top, entry['anchor'][2])
-                bottom = max(bottom, entry['end'][2])
-            rect = doc[page_index].rect & __import__('fitz').Rect(left, max(0, top-8),
-                                                    left + page.rect.width/2, min(page.rect.height, bottom+8))
-            if (page_index, col) == entry['anchor'][:2] and entry['end'][2] < page.rect.height:
-                rect.y1 = min(rect.y1, entry['end'][2] - 4)
-            pix = page.get_pixmap(matrix=__import__('fitz').Matrix(2, 2), clip=rect, alpha=False)
-            crop = image_type.frombytes('RGB', (pix.width, pix.height), pix.samples)
-            image_words = [(w[4], int((w[0]-rect.x0)*2), int((w[1]-rect.y0)*2),
-                            int((w[2]-w[0])*2), int((w[3]-w[1])*2), 100)
-                           for w, (p, c, _, _) in zip(words, entry["regions"])
-                           if p == page_index and c == col]
-            crops.append(hide_printed_answers(crop, image_words))
+    # The image keeps unknown glyphs and drawings. Tables already shown as
+    # tables and figures cropped on their own do not need the whole question band.
+    whole = incomplete or '\ufffd' in stem + ''.join(choices)
+    keyword = re.search(r'\b(diagram|figure|graph|table)\b|\bmatrix\b', plain_stem, re.I) and not table_blocks
+    crops = []
+    if whole or (keyword and not figure_crops):
+        for page_index, col, rect in rects:
+            hit = [w for w, r in zip(entry["words"], entry["regions"]) if r[0] == page_index and r[1] == col]
+            crops.append(_render(doc[page_index], rect, image_type, hit))
+    elif figure_crops:
+        import fitz
+        for page_index, figure in figure_crops:
+            pad = fitz.Rect(figure.x0 - 4, figure.y0 - 4, figure.x1 + 4, figure.y1 + 4) & doc[page_index].rect
+            crops.append(_render(doc[page_index], pad, image_type))
+    if crops:
         montage = image_type.new('RGB', (max(im.width for im in crops), sum(im.height for im in crops)), 'white')
         y = 0
         for crop in crops:
