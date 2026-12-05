@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import re
+import traceback
 from datetime import datetime
 from typing import Any
 
@@ -80,7 +81,12 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
         if not file_path.lower().endswith(".pdf") or any(h in str(first).lower() for h in _FATAL_HINTS):
             raise
         logger.warning("Primary reader failed (%s: %s); trying fallbacks", type(first).__name__, first)
+        # Drop the traceback so page images held by its frames are freed (512MB hosts).
+        scan_ran = any("scan_extractor" in frame.filename for frame in traceback.extract_tb(first.__traceback__))
+        first.__traceback__ = None
         failures = [first]
+        import gc
+        gc.collect()
 
         def plain_text():
             from app.services.parser import extract_text
@@ -104,12 +110,17 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
             return meta, questions
 
         for name, reader in (("plain-text", plain_text), ("scan", scanned), ("ocr-text", ocr_tolerant)):
+            if name == "scan" and scan_ran:
+                continue  # the scan reader already ran and failed; do not repeat the OCR
             try:
                 set_paper_progress(paper_id, 40, f"Trying another reader ({name})")
                 return reader()
             except Exception as exc:
                 logger.warning("Fallback %s failed: %s", name, exc)
+                exc.__traceback__ = None
                 failures.append(exc)
+            finally:
+                gc.collect()
         # Report the most useful message: the first readable ValueError, else the crash.
         for exc in failures:
             if isinstance(exc, ValueError):
