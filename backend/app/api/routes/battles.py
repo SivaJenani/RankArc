@@ -165,8 +165,9 @@ async def create(payload:CreateRoom, user=Depends(get_current_user), db:AsyncSes
                 source=(await db.execute(select(Question.id).where(Question.paper_id==source_paper.id,Question.image_url==q.image_url).limit(1))).first()
                 if not source: raise HTTPException(422,'Source image is not linked to the owned source paper.')
                 filename=match[2]
-                path=Path(get_settings().upload_dir)/'questions'/filename
-                if not path.is_file(): raise HTTPException(422,'A source image is unavailable; cannot create an incomplete battle.')
+                from app.services.assets import restore_asset
+                path=await restore_asset(filename,get_settings().upload_dir,db)
+                if path is None: raise HTTPException(422,'A source image is unavailable; cannot create an incomplete battle.')
                 data=path.read_bytes(); total_images+=len(data)
                 if total_images>20_000_000: raise HTTPException(422,'Source images exceed the 20 MB battle preview limit.')
                 item['image']=base64.b64encode(data).decode()
