@@ -1,13 +1,31 @@
 import os
 from functools import lru_cache
 import secrets
-from pydantic import Field
+from pydantic import Field, field_validator
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = (BACKEND_DIR / "rankly.db").as_posix()
+
+
+def normalize_database_url(value: str) -> str:
+    """Accept the plain postgres:// URL that hosts such as Neon hand out."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    value = (value or "").strip()
+    for prefix in ("postgresql://", "postgres://"):
+        if value.startswith(prefix):
+            value = "postgresql+asyncpg://" + value[len(prefix):]
+    if value.startswith("postgresql+asyncpg://"):
+        parts = urlsplit(value)
+        query = dict(parse_qsl(parts.query))
+        mode = query.pop("sslmode", None)
+        query.pop("channel_binding", None)
+        if mode and mode != "disable" and "ssl" not in query:
+            query["ssl"] = "require"
+        value = urlunsplit(parts._replace(query=urlencode(query)))
+    return value
 
 
 class Settings(BaseSettings):
@@ -30,6 +48,11 @@ class Settings(BaseSettings):
 
     # Files
     upload_dir: str = str(BACKEND_DIR / "uploads")
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_database_url(cls, value: str) -> str:
+        return normalize_database_url(value)
 
     @property
     def cors_origins(self) -> list[str]:
