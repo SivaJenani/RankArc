@@ -232,21 +232,21 @@ export default function Navbar() {
                   <span className="text-invfg/70 text-sm font-medium truncate">{user.email}</span>
                 </div>
               )}
-              <NavLink className={drawerLinkClass} to="/battle">
-                <SwordsIcon className="w-5 h-5" />
-                Battle
-              </NavLink>
               <NavLink className={drawerLinkClass} to="/dashboard">
                 <DashboardIcon className="w-5 h-5" />
                 Dashboard
               </NavLink>
-              <NavLink className={drawerLinkClass} to="/profile">
-                <RegisterIcon className="w-5 h-5" />
-                Profile settings
-              </NavLink>
               <NavLink className={drawerLinkClass} to="/history">
                 <HistoryIcon className="w-5 h-5" />
                 History
+              </NavLink>
+              <NavLink className={drawerLinkClass} to="/battle">
+                <SwordsIcon className="w-5 h-5" />
+                Battle
+              </NavLink>
+              <NavLink className={drawerLinkClass} to="/profile">
+                <RegisterIcon className="w-5 h-5" />
+                Profile settings
               </NavLink>
             </>
           ) : (
