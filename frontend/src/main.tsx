@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import './styles.css';
 import Navbar from './components/Navbar';
@@ -34,9 +34,13 @@ function DemoUpload() {
 function DemoAccountNotice() {
   return <main className="min-h-screen bg-page text-fg page-frame py-10"><section className="bg-card border border-fg/10 rounded-2xl p-6 space-y-4"><h1 className="text-3xl font-black">No account needed</h1><p className="text-muted">You are exploring sample mode. It never signs in to or changes a real account.</p><Link className="inline-block bg-accent text-onaccent px-4 py-3 rounded-xl font-bold" to="/dashboard">Explore sample papers</Link></section></main>;
 }
+function AppNavbar() {
+  const location = useLocation();
+  return DEMO_MODE ? <DemoNavbar/> : location.pathname.replace(/\/+$/, '') === '/dashboard' ? null : <Navbar/>;
+}
 function App() {
  return <BrowserRouter basename={DEMO_MODE ? '/demo' : undefined}>
-  {DEMO_MODE ? <DemoNavbar/> : <Navbar/>}
+  <AppNavbar/>
   <Routes>
    <Route path="/" element={<Landing/>}/>
    <Route path="/login" element={DEMO_MODE ? <DemoAccountNotice/> : <Login/>}/>
