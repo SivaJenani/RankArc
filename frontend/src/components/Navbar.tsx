@@ -130,7 +130,7 @@ export default function Navbar() {
                 aria-label={menuOpen ? 'Close menu' : 'Open menu'}
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((open) => !open)}
-                className="!p-0 w-11 h-11 !rounded-lg !bg-transparent border border-invfg/30 text-invfg hover:!bg-invfg/10 hover:border-accent hover:text-accent flex items-center justify-center transition-colors"
+                className="nav-menu-button !p-0 w-11 h-11 !rounded-lg !bg-transparent border border-invfg/30 text-invfg hover:!bg-invfg/10 hover:text-accent flex items-center justify-center transition-colors"
               >
                 {menuOpen ? <CloseIcon className="w-5 h-5" /> : <MenuIcon className="w-5 h-5" />}
               </button>
