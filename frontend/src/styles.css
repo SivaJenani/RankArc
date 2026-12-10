@@ -98,3 +98,8 @@ h2{margin:42px 0 28px;font-size:clamp(36px,6vw,64px);letter-spacing:-.07em;color
   .practice-metrics dd { font-size: 1.5rem; }
   .practice-panel .practice-link { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+/* The nav menu button keeps a neutral frame; only keyboard focus draws a ring,
+   so tapping or hovering it never leaves a highlight around the icon. */
+.nav-menu-button:focus:not(:focus-visible) { outline: none; }
+.nav-menu-button:focus-visible { outline: 2px solid rgb(var(--c-deeptext)); outline-offset: 3px; }
