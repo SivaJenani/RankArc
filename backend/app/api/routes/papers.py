@@ -127,7 +127,15 @@ async def upload_paper(
     await db.refresh(paper)
 
     from app.services.assets import store_paper_file
-    await store_paper_file(paper.id, file_path)
+    kept = await store_paper_file(paper.id, file_path)
+    if not kept:
+        # Say it out loud: without the kept copy a restart cannot resume this upload.
+        meta = json.loads(paper.meta or "{}")
+        meta["upload_kept"] = False
+        meta["upload_kept_note"] = ("The upload was not kept for restart recovery because it is larger than "
+                                    "the 40 MB limit; a restart will fail it.")
+        paper.meta = json.dumps(meta)
+        await db.commit()
     background_tasks.add_task(process_paper, paper.id, file_path, settings)
 
     return PaperRead(
