@@ -222,17 +222,17 @@ export default function Upload() {
   }
 
   return (
-    <div className="min-h-screen bg-page page-frame py-8">
-      <div className="w-full">
-        <div className="mb-8">
-          <h1 className="text-3xl font-black text-fg tracking-tight">Upload Paper</h1>
-          <p className="text-muted mt-1 font-medium">Upload a PDF or DOCX of your exam paper</p>
+    <div className="min-h-[calc(100dvh-65px)] bg-page page-frame py-6">
+      <div className="mx-auto w-full max-w-[680px]">
+        <div className="mb-5">
+          <h1 className="text-[32px] font-black text-fg tracking-tight">Upload Paper</h1>
+          <p className="text-[15px] text-muted mt-1 font-medium">Upload a PDF or DOCX of your exam paper</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-card/80 backdrop-blur border border-fg/10 rounded-3xl p-4 sm:p-6 shadow-sm space-y-6">
+        <form onSubmit={handleSubmit} className="bg-card/80 backdrop-blur border border-fg/10 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5">
           {/* Title */}
           <div>
-            <label className="block text-sm font-bold text-fg mb-1.5">
+            <label className="block text-sm font-bold text-fg mb-2">
               Paper Title
             </label>
             <input
@@ -240,14 +240,14 @@ export default function Upload() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. SSC CGL 2026 — Combined Papers"
-              className="w-full px-4 py-3 rounded-xl border border-fg/20 bg-card focus:outline-none focus:ring-2 focus:ring-accent text-fg placeholder-muted/50 font-medium"
+              className="w-full px-3 py-3 rounded-xl border border-fg/20 bg-card focus:outline-none focus:ring-2 focus:ring-accent text-fg placeholder-muted/50 font-medium"
               disabled={uploading}
             />
           </div>
 
           {/* Upload Zone */}
           <div>
-            <label className="block text-sm font-bold text-fg mb-1.5">
+            <label className="block text-sm font-bold text-fg mb-2">
               File
             </label>
             <UploadZone
@@ -266,7 +266,7 @@ export default function Upload() {
           </div>
 
           <div>
-            <label htmlFor="exam-type" className="block text-sm font-bold text-fg mb-1.5">
+            <label htmlFor="exam-type" className="block text-sm font-bold text-fg mb-2">
               Which exam is this paper for? <span className="font-normal text-muted">(optional)</span>
             </label>
             <select
@@ -274,7 +274,7 @@ export default function Upload() {
               value={examType}
               onChange={(event) => setExamType(event.target.value)}
               disabled={uploading}
-              className="w-full px-4 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+              className="w-full px-3 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
             >
               <option value="">Select an exam (optional)</option>
               {EXAM_GROUPS.map((group) => (
@@ -286,7 +286,7 @@ export default function Upload() {
             </select>
             {examType === 'Other' && (
               <div className="mt-4">
-                <label htmlFor="custom-exam" className="block text-sm font-bold text-fg mb-1.5">Exam name</label>
+                <label htmlFor="custom-exam" className="block text-sm font-bold text-fg mb-2">Exam name</label>
                 <input
                   id="custom-exam"
                   value={customExam}
@@ -296,17 +296,17 @@ export default function Upload() {
                   maxLength={120}
                   disabled={uploading}
                   placeholder="Enter the exam name printed on the paper"
-                  className="w-full px-4 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="w-full px-3 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
                 />
               </div>
             )}
-            <p className="mt-2 text-sm text-muted">You can leave this blank. If you select an exam, we check it against the paper when possible.</p>
+            <p className="mt-1.5 text-sm text-muted">You can leave this blank. If you select an exam, we check it against the paper when possible.</p>
           </div>
 
           <button
             type="submit"
             disabled={uploading || !file || (examType === 'Other' && customExam.trim().length < 2)}
-            className="w-full py-3.5 bg-accent hover:bg-accenth text-onaccent font-black rounded-xl transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+            className="!mt-4 w-full py-3.5 bg-accent hover:bg-accenth text-onaccent font-black rounded-xl transition-all shadow-md disabled:bg-accent/15 disabled:text-muted disabled:cursor-not-allowed"
           >
             {uploading ? (
               <span className="inline-flex items-center gap-2 justify-center">
