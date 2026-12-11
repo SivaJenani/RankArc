@@ -1,7 +1,16 @@
 """Last-resort reader for PDFs the strict readers reject: column-aware local OCR
 (Tesseract only, no new dependencies) feeding the tolerant text parser."""
 import gc
+import logging
+import os
 import re
+
+# One page at a time on a 512 MB host. 200 dpi keeps a grayscale page near 4 MB and
+# is the setting measured to stay inside an hour for a 60-page paper on free compute.
+OCR_DPI = int(os.environ.get("OCR_DPI", "200"))
+OCR_CONFIG = "--oem 1 --psm 6 -c preserve_interword_spaces=1"
+OCR_PAGE_TIMEOUT = 180
+logger = logging.getLogger(__name__)
 
 
 def _gutter(image):
@@ -66,7 +75,7 @@ def ocr_pdf_text(pdf_path, progress=None, tamil=False, budget_seconds=None):
                 pages.append(native)
                 continue
             # Grayscale keeps one page near 4MB, which matters on 512MB hosts.
-            pix = page.get_pixmap(matrix=fitz.Matrix(2.5, 2.5), colorspace=fitz.csGRAY, alpha=False)
+            pix = page.get_pixmap(dpi=OCR_DPI, colorspace=fitz.csGRAY, alpha=False)
             image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
             del pix
             if lang == "eng" and "hindi" not in hindi_state:
@@ -76,17 +85,23 @@ def ocr_pdf_text(pdf_path, progress=None, tamil=False, budget_seconds=None):
                 page_lang = "hin+eng"
             else:
                 page_lang = lang
-            cut = _gutter(image)
-            # The right column starts where the empty band ends.
-            parts = [image] if cut is None else [image.crop((0, 0, cut[1], image.height)),
-                                                 image.crop((cut[1] - 3, 0, image.width, image.height))]
-            text = "\n".join(pytesseract.image_to_string(part, lang=page_lang, config="--psm 4", timeout=90)
+            # Upright, binarised, then split at the gutter: each column is read on its
+            # own so the two columns can never interleave.
+            from app.services.page_prep import columns, prepare
+            prepared, _angle = prepare(image)
+            del image
+            parts = columns(prepared)
+            del prepared
+            text = "\n".join(pytesseract.image_to_string(part, lang=page_lang, config=OCR_CONFIG,
+                                                          timeout=OCR_PAGE_TIMEOUT)
                              for part in parts)
             pages.append(text)
-            del image, parts
+            del parts
             page = None
             gc.collect()
     text = "\n".join(pages)
-    # Common OCR damage to option markers: {A) [B) (O) etc.
-    text = re.sub(r"(?m)(^|\s)[\{\[\(]\s*([A-Ea-e])\s*[\)\}\]]", r"\1(\2)", text)
-    return text
+    # Repair the marks OCR damages on a question paper, then report the structure.
+    from app.services.ocr_structure import structure
+    repaired = structure(text)
+    logger.debug("OCR structure: %s", repaired["counts"])
+    return repaired["text"]
