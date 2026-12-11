@@ -40,15 +40,25 @@ def _gutter(image):
     return gutter if min(left_ink / cut, right_ink / (width - cut)) > .005 else None
 
 
-def ocr_pdf_text(pdf_path, progress=None, tamil=False):
+class OcrBudgetExceeded(RuntimeError):
+    """The last-resort OCR ran past its time budget on a long image-only PDF."""
+
+
+def ocr_pdf_text(pdf_path, progress=None, tamil=False, budget_seconds=None):
+    import time
     import fitz
     from app.services.ocr import pytesseract
     from PIL import Image
     pages = []
     hindi_state = {}
+    deadline = time.monotonic() + budget_seconds if budget_seconds else None
     lang = "tam+eng" if tamil and "tam" in pytesseract.get_languages() else "eng"
     with fitz.open(pdf_path) as doc:
         for pno, page in enumerate(doc):
+            # Stop early instead of grinding for hours on free compute: the caller
+            # turns this into a plain "this PDF is images only" failure.
+            if deadline and pno and time.monotonic() > deadline:
+                raise OcrBudgetExceeded(f"stopped after {pno} of {len(doc)} pages")
             if progress:
                 progress(40 + int(40 * pno / max(len(doc), 1)), f"Reading page {pno + 1}/{len(doc)} with column-aware OCR")
             native = page.get_text().strip()
