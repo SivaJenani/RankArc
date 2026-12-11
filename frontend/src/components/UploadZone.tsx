@@ -77,7 +77,7 @@ export default function UploadZone({
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={`
-          relative border-2 border-dashed rounded-2xl p-4 sm:p-10 text-center cursor-pointer transition-all
+          relative border-2 border-dashed rounded-2xl px-4 py-3 text-center cursor-pointer transition-all
           ${dragging ? 'border-accent bg-accent/10' : 'border-fg/25 hover:border-accent hover:bg-accent/5 bg-card/70'}
           ${uploading ? 'pointer-events-none opacity-70' : ''}
         `}
@@ -91,8 +91,8 @@ export default function UploadZone({
         />
 
         {/* Icon */}
-        <div className="mx-auto mb-4 w-14 h-14 bg-accent/15 rounded-2xl flex items-center justify-center">
-          <svg className="w-7 h-7 text-deeptext" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="mx-auto mb-2 w-8 h-8 bg-accent/15 rounded-lg flex items-center justify-center">
+          <svg className="w-4 h-4 text-deeptext" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
               d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
           </svg>
@@ -101,15 +101,15 @@ export default function UploadZone({
         {selectedFile ? (
           <div>
             <p className="font-semibold text-fg break-all">{selectedFile.name}</p>
-            <p className="text-sm text-muted mt-1">
+            <p className="mt-0.5 text-[13px] text-muted">
               {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
             </p>
           </div>
         ) : (
           <div>
             <p className="font-semibold text-fg">Choose your exam paper</p>
-            <p className="text-sm text-muted mt-1">Tap to browse or drop a file</p>
-            <p className="text-xs text-deeptext font-semibold mt-2">PDF or DOCX · Max {MAX_SIZE_MB}MB</p>
+            <p className="mt-0.5 text-[13px] text-muted">Tap to browse or drop a file</p>
+            <p className="text-xs text-deeptext font-semibold mt-0.5">PDF or DOCX · Max {MAX_SIZE_MB}MB</p>
           </div>
         )}
       </div>
