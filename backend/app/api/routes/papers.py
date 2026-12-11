@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import time
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
@@ -21,6 +22,10 @@ from app.services.file_handler import save_upload_file
 from app.services.llm_extractor import get_paper_progress, process_paper
 
 logger = logging.getLogger(__name__)
+
+# A processing paper whose stored progress has not moved for this long was cut off
+# by a restart; shorter than this and a slow OCR page would look like a failure.
+PROGRESS_STALE_S = 900.0
 
 router = APIRouter(tags=["papers"])
 
@@ -380,7 +385,18 @@ async def get_paper_status(
 
     mem_progress = progress_info.get("progress", 0)
     mem_step = progress_info.get("step", "")
+    stored = json.loads(paper.meta or "{}")
+    stored_progress = int(stored.get("progress") or 0)
+    stored_step = stored.get("progress_step") or ""
+    if not mem_progress and stored_progress:
+        # A restart or a second worker cleared the in-memory copy; the row kept it.
+        return {"status": paper.status, "progress": stored_progress,
+                "step": stored_step or "Processing document…"}
     if not mem_progress and paper.status == "processing":
+        heartbeat = stored.get("progress_at")
+        if isinstance(heartbeat, (int, float)) and time.time() - heartbeat < PROGRESS_STALE_S:
+            return {"status": paper.status, "progress": 10,
+                    "step": stored_step or "Processing document…"}
         return {"status": "failed", "progress": 0,
                 "step": "Processing was interrupted by a server restart. This upload is unchanged; please upload again."}
 
