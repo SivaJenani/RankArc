@@ -15,6 +15,36 @@ logger = logging.getLogger(__name__)
 _PAPER_PROGRESS: dict[int, dict[str, Any]] = {}
 _PROCESSING_LOCK = asyncio.Lock()
 
+# A PDF that is nothing but page images can only be read by the last-resort OCR,
+# which needs minutes per page on free compute. Past this size the upload cannot
+# finish, so say so at once instead of leaving the paper "processing" for hours.
+NO_TEXT_MESSAGE = ("This PDF has no text in it, only page images. "
+                   "Upload the original PDF, not a compressed or scanned copy.")
+COMPRESSED_MESSAGE = ("This PDF was compressed with iLovePDF, which left only page images. "
+                      "Upload the original PDF you downloaded instead.")
+OCR_FALLBACK_MAX_PAGES = 12
+OCR_FALLBACK_BUDGET_S = 180.0
+
+
+def _pdf_shape(file_path):
+    """(page count, has a usable text layer, producer) for a PDF; (0, True, "") if it cannot be opened."""
+    if not file_path.lower().endswith(".pdf"):
+        return 0, True, ""
+    try:
+        import fitz
+        with fitz.open(file_path) as doc:
+            pages = len(doc)
+            text = sum(len("".join(page.get_text().split())) for page in doc)
+            producer = (doc.metadata or {}).get("producer") or ""
+        return pages, text >= 200, producer
+    except Exception:
+        return 0, True, ""
+
+
+def _no_text_message(producer):
+    """Name the cause when the file is an iLovePDF-style re-render, else stay generic."""
+    return COMPRESSED_MESSAGE if "ilovepdf" in (producer or "").lower() else NO_TEXT_MESSAGE
+
 
 def set_paper_progress(paper_id, progress, step):
     _PAPER_PROGRESS[paper_id] = {"progress": max(0, min(100, progress)), "step": step}
@@ -86,10 +116,18 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
                                      lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
 
     def ocr_tolerant():
-        from app.services.ocr_fallback import ocr_pdf_text
-        raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
-                           tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")))
+        from app.services.ocr_fallback import OcrBudgetExceeded, ocr_pdf_text
+        try:
+            raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
+                               tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")),
+                               budget_seconds=OCR_FALLBACK_BUDGET_S)
+        except OcrBudgetExceeded:
+            raise ValueError(_no_text_message(_pdf_shape(file_path)[2]))
         meta, questions = extract_questions(raw, tolerant=True)
+        if not questions:
+            pages, has_text, producer = _pdf_shape(file_path)
+            raise ValueError(_no_text_message(producer) if not has_text else
+                             "No readable questions were found in this PDF. Check the file and upload it again.")
         meta["extraction_method"] = "column-aware-ocr"
         meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
         return meta, questions
@@ -129,6 +167,11 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
         # Drop the traceback so page images held by its frames are freed (512MB hosts).
         scan_ran = any("scan_extractor" in frame.filename for frame in traceback.extract_tb(first.__traceback__))
         first.__traceback__ = None
+        # An image-only PDF too long for the OCR fallback cannot be read at all on
+        # this host. Fail now with the plain reason instead of stalling for hours.
+        pages, has_text, producer = _pdf_shape(file_path)
+        if not has_text and pages > OCR_FALLBACK_MAX_PAGES:
+            raise ValueError(_no_text_message(producer))
         failures = [first]
         gc.collect()
         for name, reader in _fallback_readers(file_path, paper_id, settings, selected_exam):
