@@ -194,18 +194,26 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
         return extract_scanned_paper(file_path, paper_id, settings.upload_dir,
                                      lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
 
-    def ocr_tolerant():
-        from app.services.ocr_fallback import ocr_pdf_text
-        # The GitHub Actions worker is tried first when it is switched on. If it is
-        # off, unreachable, too slow or reports a failure it returns None and the
-        # local reader below does the work, so the paper is still read.
+    def ocr_worker():
+        """Read the paper on the GitHub Actions worker. Raises when it is not usable,
+        so the local readers below run exactly as they did before."""
         from app.services.ocr_worker import worker_text
         raw = worker_text(file_path, paper_id, lambda p, s: set_paper_progress(paper_id, p, s))
         if raw is None:
-            # No time budget: a long paper is read to the end and reports progress.
-            raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
-                               tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")),
-                               budget_seconds=None)
+            raise ValueError("The OCR worker is not available.")
+        meta, questions = extract_questions(raw, tolerant=True)
+        if not questions:
+            raise ValueError(NO_QUESTIONS_MESSAGE)
+        meta["extraction_method"] = "github-actions-ocr"
+        meta["warnings"].append("This file was read on the OCR worker. Check every question against the PDF.")
+        return meta, questions
+
+    def ocr_tolerant():
+        from app.services.ocr_fallback import ocr_pdf_text
+        # No time budget: a long paper is read to the end and reports progress.
+        raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
+                           tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")),
+                           budget_seconds=None)
         meta, questions = extract_questions(raw, tolerant=True)
         if not questions:
             pages, has_text, producer, details = _pdf_shape(file_path)
@@ -214,7 +222,11 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
         meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
         return meta, questions
 
-    readers = [("plain-text", plain_text), ("scan", scanned), ("ocr-text", ocr_tolerant)]
+    # The worker goes first when it is switched on: it reads the whole paper in
+    # minutes instead of an hour on this instance. Anything wrong with it and
+    # the readers below behave exactly as they did before.
+    readers = [("ocr-worker", ocr_worker), ("plain-text", plain_text),
+               ("scan", scanned), ("ocr-text", ocr_tolerant)]
     return tuple(readers)
 
 
