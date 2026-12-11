@@ -35,6 +35,7 @@ class Job:
     file_path: str
     created_at: float = field(default_factory=time.time)
     text: str = ""
+    crops: list = field(default_factory=list)
     state: str = ""
     error: str = ""
     event: threading.Event = field(default_factory=threading.Event)
@@ -88,6 +89,8 @@ def deliver(job_id: str, payload: dict) -> bool:
         return False
     job.state = str(payload.get("state") or "")
     job.text = payload.get("text") or ""
+    crops = payload.get("crops")
+    job.crops = crops if isinstance(crops, list) else []
     job.error = str(payload.get("error") or "")
     job.event.set()
     return True
@@ -123,8 +126,8 @@ def _dispatch(job_id: str) -> None:
         resp.read()
 
 
-def worker_text(file_path, paper_id: int, progress=None) -> str | None:
-    """OCR text from the worker, or None meaning "read it locally instead"."""
+def worker_text(file_path, paper_id: int, progress=None) -> tuple[str, list] | None:
+    """OCR text and crop geometry from the worker, or None to read it locally."""
     from app.config import get_settings
 
     if not worker_enabled():
@@ -157,6 +160,6 @@ def worker_text(file_path, paper_id: int, progress=None) -> str | None:
             return None
         if progress:
             progress(78, "OCR worker finished")
-        return job.text
+        return job.text, list(job.crops)
     finally:
         forget(job.job_id)
