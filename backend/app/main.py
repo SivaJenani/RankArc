@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.health import router as health_router
 from app.api.routes.attempts import router as attempts_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.ocr_jobs import router as ocr_jobs_router
 from app.api.routes.papers import router as papers_router
 from app.api.routes.profile import router as profile_router
 from app.config import get_settings
@@ -37,6 +38,7 @@ app.include_router(auth_router, prefix="/api/auth")
 app.include_router(papers_router, prefix="/api/papers")
 app.include_router(profile_router, prefix="/api/profile")
 app.include_router(attempts_router, prefix="/api/attempts")
+app.include_router(ocr_jobs_router, prefix="/api/ocr/jobs")
 
 from app.api.routes.battles import router as battles_router
 app.include_router(battles_router, prefix='/api/battles')
