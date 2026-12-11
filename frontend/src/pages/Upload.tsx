@@ -5,7 +5,7 @@ import UploadZone from '../components/UploadZone';
 import { uploadPaper, getPaperStatus } from '../api/papers';
 import { EXAM_GROUPS } from '../constants/exams';
 
-const STUCK_TIMEOUT_MS = 300_000; // 45s without progress = stuck
+const STUCK_TIMEOUT_MS = 1_800_000; // 30 min without progress: note it, keep polling
 
 export default function Upload() {
   const [file, setFile] = useState<File | null>(null);
@@ -61,12 +61,11 @@ export default function Upload() {
         if (newProgress > lastProgressRef.current) {
           lastProgressRef.current = newProgress;
           lastProgressTimeRef.current = Date.now();
+          setStuckError(null);
         } else if (Date.now() - lastProgressTimeRef.current > STUCK_TIMEOUT_MS) {
-          // No progress for 45s — something is wrong
-          clearInterval(intervalRef.current!);
-          setStuckError('No processing update for five minutes. Your upload may still be queued. Check My Papers before uploading again.');
-          setPollingStatus('failed');
-          return;
+          // A long paper moves one page at a time; say so and keep polling. The
+          // server decides whether the paper failed, not this timer.
+          setStuckError('Still working: this paper is long, so each page takes a while. Leave this tab open.');
         }
 
         setProcessingProgress(newProgress);
