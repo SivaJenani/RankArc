@@ -13,6 +13,9 @@ from app.services.local_extractor import extract_questions
 
 logger = logging.getLogger(__name__)
 _PAPER_PROGRESS: dict[int, dict[str, Any]] = {}
+# Set once a paper starts processing: keeps the same percentage on the paper row,
+# so a restart or a second worker cannot lose it and the UI keeps its progress.
+_PROGRESS_WRITER = None
 _PROCESSING_LOCK = asyncio.Lock()
 
 # A PDF that is nothing but page images can only be read by the last-resort OCR,
@@ -22,9 +25,9 @@ NO_TEXT_MESSAGE = ("No text could be read from this PDF. It looks like page imag
                    "Upload the original PDF, not a compressed or scanned copy.")
 NO_QUESTIONS_MESSAGE = ("Text was read, but the questions could not be identified. "
                         "The numbering or layout may be unusual.")
-TOO_LONG_MESSAGE = "This PDF took too long to read. Try a smaller paper or the original PDF."
-OCR_FALLBACK_MAX_PAGES = 12
-OCR_FALLBACK_BUDGET_S = 180.0
+# A long paper is read to the end: the page count no longer fails the upload and
+# the OCR has no time budget. Progress on the paper row is what tells the user it
+# is still working, instead of a timeout turning an hour of work into a failure.
 
 
 def _pdf_details(file_path):
@@ -79,11 +82,55 @@ def _file_diagnostic(file_path):
 
 
 def set_paper_progress(paper_id, progress, step):
-    _PAPER_PROGRESS[paper_id] = {"progress": max(0, min(100, progress)), "step": step}
+    """Record progress in memory and, when a writer is installed, on the paper row."""
+    value = max(0, min(100, progress))
+    _PAPER_PROGRESS[paper_id] = {"progress": value, "step": step}
+    writer = _PROGRESS_WRITER
+    if writer is not None:
+        try:
+            writer(paper_id, value, step)
+        except Exception:  # bookkeeping must never break the extraction itself
+            logger.debug("Progress write skipped for paper %s", paper_id, exc_info=True)
 
 
 def get_paper_progress(paper_id):
     return _PAPER_PROGRESS.get(paper_id, {"progress": 0, "step": "Waiting for processing"})
+
+
+async def _store_progress(paper_id, progress, step):
+    """Write the percentage and step onto the paper row itself."""
+    import time
+
+    from app.db import SessionLocal
+    from app.models.paper import Paper
+    try:
+        async with SessionLocal() as db:
+            paper = await db.get(Paper, paper_id)
+            if paper is None or paper.status not in ("processing", "uploading"):
+                return
+            meta = json.loads(paper.meta or "{}")
+            meta["progress"] = int(progress)
+            meta["progress_step"] = step
+            meta["progress_at"] = time.time()
+            paper.meta = json.dumps(meta)
+            await db.commit()
+    except Exception:
+        logger.debug("Could not store progress for paper %s", paper_id, exc_info=True)
+
+
+def _progress_writer(loop):
+    """Throttled writer: at most one row update every five seconds, and on 100%."""
+    import time
+    state = {"at": 0.0, "value": -1}
+
+    def write(paper_id, progress, step):
+        now = time.monotonic()
+        if progress == state["value"] or (now - state["at"] < 5 and progress < 100):
+            return
+        state.update(at=now, value=progress)
+        asyncio.run_coroutine_threadsafe(_store_progress(paper_id, progress, step), loop)
+
+    return write
 
 
 def extract_meta_and_questions(raw_text, api_key="", paper_id=None):
@@ -148,13 +195,11 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
                                      lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
 
     def ocr_tolerant():
-        from app.services.ocr_fallback import OcrBudgetExceeded, ocr_pdf_text
-        try:
-            raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
-                               tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")),
-                               budget_seconds=OCR_FALLBACK_BUDGET_S)
-        except OcrBudgetExceeded:
-            raise ValueError(TOO_LONG_MESSAGE)
+        from app.services.ocr_fallback import ocr_pdf_text
+        # No time budget: a long paper is read to the end and reports progress.
+        raw = ocr_pdf_text(file_path, lambda p, s: set_paper_progress(paper_id, p, s),
+                           tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")),
+                           budget_seconds=None)
         meta, questions = extract_questions(raw, tolerant=True)
         if not questions:
             pages, has_text, producer, details = _pdf_shape(file_path)
@@ -163,7 +208,8 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
         meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
         return meta, questions
 
-    return (("plain-text", plain_text), ("scan", scanned), ("ocr-text", ocr_tolerant))
+    readers = [("plain-text", plain_text), ("scan", scanned), ("ocr-text", ocr_tolerant)]
+    return tuple(readers)
 
 
 def _read_document(file_path, paper_id, settings, selected_exam=None):
@@ -200,9 +246,6 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
         first.__traceback__ = None
         # An image-only PDF too long for the OCR fallback cannot be read at all on
         # this host. Fail now with the plain reason instead of stalling for hours.
-        pages, has_text, producer, details = _pdf_shape(file_path)
-        if not has_text and pages > OCR_FALLBACK_MAX_PAGES:
-            raise ValueError(NO_TEXT_MESSAGE)
         failures = [first]
         gc.collect()
         for name, reader in _fallback_readers(file_path, paper_id, settings, selected_exam):
@@ -230,6 +273,10 @@ async def process_paper(paper_id, file_path, settings=None):
     from app.models.paper import Paper, PaperStatus
     from app.models.question import Option, Question
     settings = settings or get_settings()
+    # Installed once per process; it only writes while a paper is processing.
+    global _PROGRESS_WRITER
+    if _PROGRESS_WRITER is None:
+        _PROGRESS_WRITER = _progress_writer(asyncio.get_running_loop())
     set_paper_progress(paper_id, 5, "Queued for local extraction")
     # One OCR job at a time on a small/free instance. Other requests stay responsive.
     async with _PROCESSING_LOCK:
