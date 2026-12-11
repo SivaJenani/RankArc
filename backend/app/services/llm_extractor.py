@@ -198,12 +198,26 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
         """Read the paper on the GitHub Actions worker. Raises when it is not usable,
         so the local readers below run exactly as they did before."""
         from app.services.ocr_worker import worker_text
-        raw = worker_text(file_path, paper_id, lambda p, s: set_paper_progress(paper_id, p, s))
-        if raw is None:
+        result = worker_text(file_path, paper_id, lambda p, s: set_paper_progress(paper_id, p, s))
+        if result is None:
             raise ValueError("The OCR worker is not available.")
+        raw, crops = result
         meta, questions = extract_questions(raw, tolerant=True)
         if not questions:
             raise ValueError(NO_QUESTIONS_MESSAGE)
+        # The worker sends only where each question sits on the page; the crop
+        # itself is cut here, with the same boundaries the local reader uses.
+        if crops:
+            try:
+                from app.services.worker_crops import save_crops
+                set_paper_progress(paper_id, 80, "Cropping question images")
+                urls = save_crops(file_path, paper_id, settings.upload_dir, crops)
+                for question in questions:
+                    url = urls.get(question.get("question_number"))
+                    if url and not question.get("image_url"):
+                        question["image_url"] = url
+            except Exception:
+                logger.exception("Question images could not be cropped; keeping the questions")
         meta["extraction_method"] = "github-actions-ocr"
         meta["warnings"].append("This file was read on the OCR worker. Check every question against the PDF.")
         return meta, questions
