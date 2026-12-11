@@ -22,27 +22,69 @@ NO_TEXT_MESSAGE = ("This PDF has no text in it, only page images. "
                    "Upload the original PDF, not a compressed or scanned copy.")
 COMPRESSED_MESSAGE = ("This PDF was compressed with iLovePDF, which left only page images. "
                       "Upload the original PDF you downloaded instead.")
+# Fonts are present but nothing can be read out of them. That is neither
+# compression nor an image-only file, so say only what was measured.
+UNREADABLE_TEXT_MESSAGE = ("No readable text could be extracted from this PDF. "
+                           "Upload the original file you downloaded.")
 OCR_FALLBACK_MAX_PAGES = 12
 OCR_FALLBACK_BUDGET_S = 180.0
 
 
-def _pdf_shape(file_path):
-    """(page count, has a usable text layer, producer) for a PDF; (0, True, "") if it cannot be opened."""
+def _pdf_details(file_path):
+    """Measured shape of a PDF: pages, text characters, producer, fonts, ToUnicode."""
+    empty = {"pages": 0, "characters": 0, "producer": "", "fonts": 0, "tounicode": False}
     if not file_path.lower().endswith(".pdf"):
-        return 0, True, ""
+        return empty
     try:
         import fitz
         with fitz.open(file_path) as doc:
             pages = len(doc)
-            text = sum(len("".join(page.get_text().split())) for page in doc)
+            characters = sum(len("".join(page.get_text().split())) for page in doc)
             producer = (doc.metadata or {}).get("producer") or ""
-        return pages, text >= 200, producer
+            fonts = 0
+            tounicode = False
+            for page in doc:
+                found = page.get_fonts()
+                fonts += len(found)
+                if found and not tounicode:
+                    for entry in found:
+                        try:
+                            if doc.xref_get_key(entry[0], "ToUnicode")[0] != "null":
+                                tounicode = True
+                                break
+                        except Exception:
+                            continue
+                if fonts and tounicode:
+                    break
+        return {"pages": pages, "characters": characters, "producer": producer,
+                "fonts": fonts, "tounicode": tounicode}
     except Exception:
-        return 0, True, ""
+        return empty
 
 
-def _no_text_message(producer):
-    """Name the cause when the file is an iLovePDF-style re-render, else stay generic."""
+def _pdf_shape(file_path):
+    """(page count, has a usable text layer, producer, details); (0, True, "", details) if unreadable."""
+    details = _pdf_details(file_path)
+    if not details["pages"]:
+        return 0, True, "", details
+    return details["pages"], details["characters"] >= 200, details["producer"], details
+
+
+def _file_diagnostic(file_path):
+    """What the row should record about a file that failed, so the cause stays checkable."""
+    import os
+    details = _pdf_details(file_path)
+    try:
+        size = os.path.getsize(file_path)
+    except OSError:
+        size = None
+    return {"bytes": size, **details}
+
+
+def _no_text_message(producer, has_fonts=False):
+    """Name the cause only when it was measured. The producer never fails an import by itself."""
+    if has_fonts:
+        return UNREADABLE_TEXT_MESSAGE
     return COMPRESSED_MESSAGE if "ilovepdf" in (producer or "").lower() else NO_TEXT_MESSAGE
 
 
@@ -122,11 +164,14 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
                                tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")),
                                budget_seconds=OCR_FALLBACK_BUDGET_S)
         except OcrBudgetExceeded:
-            raise ValueError(_no_text_message(_pdf_shape(file_path)[2]))
+            pages, has_text, producer, details = _pdf_shape(file_path)
+            if not has_text:
+                raise ValueError(_no_text_message(producer, details["fonts"] > 0))
+            raise ValueError("No readable questions were found in this PDF. Check the file and upload it again.")
         meta, questions = extract_questions(raw, tolerant=True)
         if not questions:
-            pages, has_text, producer = _pdf_shape(file_path)
-            raise ValueError(_no_text_message(producer) if not has_text else
+            pages, has_text, producer, details = _pdf_shape(file_path)
+            raise ValueError(_no_text_message(producer, details["fonts"] > 0) if not has_text else
                              "No readable questions were found in this PDF. Check the file and upload it again.")
         meta["extraction_method"] = "column-aware-ocr"
         meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
@@ -169,9 +214,9 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
         first.__traceback__ = None
         # An image-only PDF too long for the OCR fallback cannot be read at all on
         # this host. Fail now with the plain reason instead of stalling for hours.
-        pages, has_text, producer = _pdf_shape(file_path)
+        pages, has_text, producer, details = _pdf_shape(file_path)
         if not has_text and pages > OCR_FALLBACK_MAX_PAGES:
-            raise ValueError(_no_text_message(producer))
+            raise ValueError(_no_text_message(producer, details["fonts"] > 0))
         failures = [first]
         gc.collect()
         for name, reader in _fallback_readers(file_path, paper_id, settings, selected_exam):
@@ -272,11 +317,16 @@ async def process_paper(paper_id, file_path, settings=None):
                     paper.status = PaperStatus.failed
                     failure_meta = json.loads(paper.meta or "{}")
                     failure_meta["processing_error"] = reason
+                    # Record the measurements so the failure can be answered from the
+                    # row itself, without the file: size, pages, characters, fonts.
+                    failure_meta["file_diagnostic"] = await asyncio.to_thread(_file_diagnostic, file_path)
+                    from app.models.asset import PaperFile
+                    failure_meta["upload_kept"] = (await db.get(PaperFile, paper_id)) is not None
                     from app.services.exam_validation import ExamValidationError
                     if isinstance(exc, ExamValidationError):
                         failure_meta["exam_validation"] = exc.details
                     paper.meta = json.dumps(failure_meta)
                     await db.commit()
                 set_paper_progress(paper_id, 0, reason)
-                from app.services.assets import drop_paper_file
-                await drop_paper_file(paper_id)
+                # The upload is kept when a paper fails so the cause stays checkable;
+                # it is dropped only once a paper has been read successfully.
