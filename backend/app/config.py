@@ -46,6 +46,18 @@ class Settings(BaseSettings):
     # AI
     anthropic_api_key: str = ""
 
+    # OCR worker (GitHub Actions). Off unless switched on and fully configured;
+    # anything wrong with it falls back to the local Tesseract reader.
+    ocr_worker_enabled: bool = False
+    ocr_worker_base_url: str = ""
+    ocr_worker_secret: str = ""
+    ocr_worker_timeout_seconds: int = 1800
+    ocr_worker_dpi: int = 200
+    github_ocr_token: str = ""
+    github_ocr_repo: str = "SivaJenani/rankarc-ocr-worker"
+    github_ocr_workflow: str = "ocr.yml"
+    github_ocr_ref: str = "main"
+
     # Files
     upload_dir: str = str(BACKEND_DIR / "uploads")
 
