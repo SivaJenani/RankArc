@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import client from '../api/client';
 import QuestionContent, { matchingChoice } from '../components/QuestionContent';
 import PrivateImage from '../components/PrivateImage';
+import './arc-ui.css';
 
 type Q = {number:number;text:string;options:Record<string,string>;image_url?:string;answer?:string};
 type Room = {code:string;title:string;status:string;mode:string;duration:number;deadline:number|null;server_now:number;keyed:boolean;me:string;players:{alias:string;ready:boolean;submitted:boolean}[];questions:Q[];answers:Record<string,{label:string|null;version:number}>;reason?:string;outcome?:string;scores?:{alias:string;score:number|null;answered:number}[]};
@@ -19,32 +20,67 @@ export default function Battle(){
  const remaining=room?.deadline?Math.max(0,Math.ceil(room.deadline-serverTime)):room?.duration||0;
  const me=room?.players.find(p=>p.alias===room.me);const active=room?.status==='active';
  const select=async(q:Q,label:string|null)=>{const version=Math.max(versions.current[q.number]||0,room?.answers[q.number]?.version||0)+1;versions.current[q.number]=version;await request('/rooms/'+code+'/answer','put',{number:q.number,label,version});};
- return <main className="battle-page min-h-screen bg-page text-fg page-frame py-8"><div className="w-full space-y-5">
- <Link to="/dashboard" className="underline">My papers</Link><h1 className="text-3xl font-black">1 vs 1 Mock Battle</h1>
- <aside className="p-4 rounded-xl bg-card border border-fg/20 text-sm">Local test build. Temporary storage; a server restart cancels open matches. Correct +1, wrong/skip 0, equal score is a draw. Friend uploads are casual practice, not cheat-proof. Original source images may contain ticks or printed answers.</aside>
- {error&&<p role="alert" className="p-4 border border-red-500 rounded-xl">{error}</p>}
- {!code&&<div className="grid gap-4 lg:grid-cols-2">
- <section className="bg-card border border-fg/20 rounded-xl p-3 sm:p-5 space-y-4 lg:row-span-2"><h2 className="text-xl font-bold text-fg m-0 break-words">Create friend room</h2><label className="block">Your paper<select className="block w-full mt-2 bg-page text-fg border rounded p-3" value={paper} onChange={e=>setPaper(e.target.value)}><option value="">Choose a ready paper</option>{papers.map(p=><option value={p.id} key={p.id}>{p.title}</option>)}</select></label>
- <label className="block">Duration if paper has no time (minutes)<input className="block w-full mt-2 bg-page text-fg border rounded p-3" type="number" min="1" max="360" value={duration} onChange={e=>setDuration(e.target.value)}/></label>
- <label className="flex items-start gap-3"><input type="checkbox" checked={share} onChange={e=>setShare(e.target.checked)}/><span>I may share this paper with my invited opponent. Share only this battle snapshot, not my library. Images may reveal printed answers.</span></label>
- <button disabled={busy||!paper||!share||!Number.isFinite(+duration)||+duration<1||+duration>360} className="px-4 py-3 bg-accent text-onaccent rounded disabled:opacity-40" onClick={()=>request('/rooms','post',{paper_id:+paper,duration_seconds:Math.round(+duration*60),share_confirmed:share})}>Create room</button>
- <button disabled={busy} className="block px-4 py-3 border rounded" onClick={()=>request('/rooms','post',{synthetic:true})}>Try synthetic friend room (2 min)</button></section>
- <section className="p-3 sm:p-5 bg-card border border-fg/20 rounded-xl space-y-3"><h2 className="text-xl font-bold text-fg m-0 break-words">Join a friend</h2><input aria-label="Room code" placeholder="Room code" maxLength={12} className="w-full p-3 rounded bg-page text-fg border" value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g,''))}/><button disabled={busy||joinCode.length!==12} className="border rounded px-4 py-3 disabled:opacity-40" onClick={()=>request('/rooms/'+joinCode+'/join')}>Join room</button></section>
- <section className="p-3 sm:p-5 bg-card border border-fg/20 rounded-xl space-y-3"><h2 className="text-xl font-bold text-fg m-0 break-words">Find opponent - synthetic test pool</h2><p>Real online players only. Four synthetic questions, mixed A-D/A-E, 2 minutes. Not previous-year exam content. No opponent online means waiting, not a bot.</p><button disabled={busy} className="border rounded px-4 py-3" onClick={()=>request('/queue')}>Find opponent</button></section></div>
- }
+ return <main className="battle-page ui-page page-frame">
+ <header className="ui-head">
+  <div>
+   <p className="ui-eyebrow">FRIEND PRACTICE</p>
+   <h1>1 vs 1 Mock Battle</h1>
+   <p className="ui-sub">Take the same paper as a friend, or join a room with their code.</p>
+  </div>
+  <Link to="/dashboard" className="ui-btn-ghost">My papers</Link>
+ </header>
+ <aside className="ui-note">
+  <span className="ui-note-dot" aria-hidden="true"/>
+  <p><strong>Local test build.</strong> Temporary storage; a server restart cancels open matches.</p>
+  <details><summary>Rules</summary><p>Correct +1, wrong/skip 0, equal score is a draw. Friend uploads are casual practice, not cheat-proof. Original source images may contain ticks or printed answers.</p></details>
+ </aside>
+ {error&&<p role="alert" className="ui-alert">{error}</p>}
+ {!code&&<div className="ui-columns">
+  <section>
+   <h2 className="ui-group-label">Start a battle</h2>
+   <div className="ui-card">
+    <header><h3>Create friend room</h3></header>
+    <div className="ui-field"><label htmlFor="battle-paper">Your paper</label><select id="battle-paper" className="ui-input" value={paper} onChange={e=>setPaper(e.target.value)}><option value="">Choose a ready paper</option>{papers.map(p=><option value={p.id} key={p.id}>{p.title}</option>)}</select></div>
+    <div className="ui-field"><label htmlFor="battle-duration">Duration if paper has no time (minutes)</label><input id="battle-duration" className="ui-input" type="number" min="1" max="360" value={duration} onChange={e=>setDuration(e.target.value)}/></div>
+    <label className="ui-check"><input type="checkbox" checked={share} onChange={e=>setShare(e.target.checked)}/><span>I may share this paper with my invited opponent. Share only this battle snapshot, not my library. Images may reveal printed answers.</span></label>
+    <div className="ui-actions">
+     <button className="ui-btn" disabled={busy||!paper||!share||!Number.isFinite(+duration)||+duration<1||+duration>360} onClick={()=>request('/rooms','post',{paper_id:+paper,duration_seconds:Math.round(+duration*60),share_confirmed:share})}>Create room</button>
+     <button className="ui-btn-ghost" disabled={busy} onClick={()=>request('/rooms','post',{synthetic:true})}>Try synthetic friend room (2 min)</button>
+    </div>
+   </div>
+  </section>
+  <section>
+   <h2 className="ui-group-label">Join a battle</h2>
+   <div className="ui-card">
+    <header><h3>Join a friend</h3></header>
+    <div className="ui-field"><label htmlFor="battle-code">Room code</label><input id="battle-code" aria-label="Room code" placeholder="Room code" maxLength={12} className="ui-input" value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g,''))}/></div>
+    <div className="ui-actions"><button className="ui-btn" disabled={busy||joinCode.length!==12} onClick={()=>request('/rooms/'+joinCode+'/join')}>Join room</button></div>
+   </div>
+   <div className="ui-card">
+    <header><h3>Find opponent - synthetic test pool</h3></header>
+    <p className="ui-help">Real online players only. Four synthetic questions, mixed A-D/A-E, 2 minutes. Not previous-year exam content. No opponent online means waiting, not a bot.</p>
+    <div className="ui-actions"><button className="ui-btn-ghost" disabled={busy} onClick={()=>request('/queue')}>Find opponent</button></div>
+   </div>
+  </section>
+ </div>}
  {room&&<>
- <section className="bg-card rounded-xl border border-fg/20 p-3 sm:p-5 space-y-3"><p className="font-bold break-all">Room {room.code}</p><h2 className="text-xl font-bold text-fg m-0 break-words">{room.title}</h2><p>You: {room.me}. {room.mode==='synthetic_queue'?'Synthetic stranger test':'Friend practice'}.</p><p className="font-bold">{room.status==='waiting'?'Waiting room':room.status==='active'?'Battle active':room.status==='finished'?'Battle finished':'Battle cancelled'}</p><p>{room.keyed?'Key available: +1 / 0 / 0.':'No complete verified key: unscored practice, no winner.'}</p>
- {room.players.map(p=><p key={p.alias}>{p.alias}: {p.submitted?'Submitted':p.ready?'Ready':'Not ready'}</p>)}
- {room.status==='waiting'&&<><p>Both must be ready. Duration {room.duration/60} min. Room expires after 30 minutes.</p><button disabled={busy||me?.ready} className="bg-accent text-onaccent rounded px-4 py-3 disabled:opacity-40" onClick={()=>request('/rooms/'+code+'/ready')}>{me?.ready?'Ready - waiting for opponent':'I am ready'}</button><button disabled={busy} className="mt-2 sm:mt-0 sm:ml-3 border rounded px-4 py-3" onClick={async()=>{if(room.mode==='synthetic_queue')await request('/queue','delete');else await request('/rooms/'+code+'/leave');navigate('/battle');}}>Cancel / leave</button></>}
- {active&&<><p role="timer" className="font-mono text-2xl">{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</p><p>Server timer continues if disconnected. Only saved answers count. Answers and final results stay hidden until the battle ends.</p>{me?.submitted?<p>Submitted. Waiting for the opponent or deadline.</p>:<button disabled={busy||remaining===0} className="border rounded px-4 py-3" onClick={()=>{if(window.confirm('Submit saved answers? You cannot change them afterward.'))request('/rooms/'+code+'/submit');}}>Submit saved answers</button>}</>}
- {room.status==='cancelled'&&<p>{room.reason}</p>}
- {room.status==='finished'&&<><h3 className="text-2xl font-bold">{room.outcome}</h3>{room.scores?.map(s=><p key={s.alias}>{s.alias}: {s.score===null?'Unscored':s.score+' / '+room.questions.length} ({s.answered} answered)</p>)}</>}
- {['cancelled','finished'].includes(room.status)&&<button className="border rounded px-4 py-3" onClick={()=>navigate('/battle')}>Back to battle lobby</button>}
+ <section className="ui-card">
+  <p className="ui-room-code">Room {room.code}</p>
+  <h2>{room.title}</h2>
+  <p className="ui-room-line">You: {room.me}. {room.mode==='synthetic_queue'?'Synthetic stranger test':'Friend practice'}.</p>
+  <p className="ui-room-line"><strong>{room.status==='waiting'?'Waiting room':room.status==='active'?'Battle active':room.status==='finished'?'Battle finished':'Battle cancelled'}</strong></p>
+  <p className="ui-room-line">{room.keyed?'Key available: +1 / 0 / 0.':'No complete verified key: unscored practice, no winner.'}</p>
+  {room.players.map(p=><p key={p.alias} className="ui-room-line">{p.alias}: {p.submitted?'Submitted':p.ready?'Ready':'Not ready'}</p>)}
+  {room.status==='waiting'&&<><p className="ui-room-line">Both must be ready. Duration {room.duration/60} min. Room expires after 30 minutes.</p><div className="ui-actions"><button className="ui-btn" disabled={busy||me?.ready} onClick={()=>request('/rooms/'+code+'/ready')}>{me?.ready?'Ready - waiting for opponent':'I am ready'}</button><button className="ui-btn-ghost" disabled={busy} onClick={async()=>{if(room.mode==='synthetic_queue')await request('/queue','delete');else await request('/rooms/'+code+'/leave');navigate('/battle');}}>Cancel / leave</button></div></>}
+  {active&&<><p role="timer" className="ui-timer">{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</p><p className="ui-room-line">Server timer continues if disconnected. Only saved answers count. Answers and final results stay hidden until the battle ends.</p>{me?.submitted?<p className="ui-room-line">Submitted. Waiting for the opponent or deadline.</p>:<div className="ui-actions"><button className="ui-btn" disabled={busy||remaining===0} onClick={()=>{if(window.confirm('Submit saved answers? You cannot change them afterward.'))request('/rooms/'+code+'/submit');}}>Submit saved answers</button></div>}</>}
+  {room.status==='cancelled'&&<p className="ui-room-line">{room.reason}</p>}
+  {room.status==='finished'&&<><h3>{room.outcome}</h3>{room.scores?.map(s=><p key={s.alias} className="ui-room-line">{s.alias}: {s.score===null?'Unscored':s.score+' / '+room.questions.length} ({s.answered} answered)</p>)}</>}
+  {['cancelled','finished'].includes(room.status)&&<div className="ui-actions"><button className="ui-btn-ghost" onClick={()=>navigate('/battle')}>Back to battle lobby</button></div>}
  </section>
- {room.questions.map(q=><section key={q.number} className="bg-card rounded-xl border border-fg/20 p-3 sm:p-5 space-y-3"><div className="font-bold"><span>Question {q.number}</span><QuestionContent text={q.text} /></div>{q.image_url&&!q.text.startsWith('[missing-stimulus]')&&<PrivateImage src={q.image_url} alt={'Original question '+q.number} className="w-full h-auto" onLoad={()=>setLoaded(v=>({...v,[q.number]:true}))}/>}
- {!q.text.startsWith('[missing-stimulus]')&&<div className="space-y-2">{Object.entries(q.options).map(([label,text])=><button key={label} disabled={!active||me?.submitted||busy||remaining===0||!!q.image_url&&!loaded[q.number]} aria-pressed={room.answers[q.number]?.label===label} className={'block w-full text-left p-3 rounded border whitespace-pre-wrap break-words disabled:opacity-60 '+(room.answers[q.number]?.label===label?'bg-accent text-onaccent border-accent':'border-fg/20')} onClick={()=>select(q,label)}>{label}. <MathText text={matchingChoice(q.text,text)} />{room.status==='finished'&&q.answer===label?' (correct)':''}</button>)}</div>}
- {active&&!me?.submitted&&<button disabled={busy||remaining===0} className="underline" onClick={()=>select(q,null)}>Clear answer</button>}
- <p className="text-sm">Saved answer: {room.answers[q.number]?.label||'None'}{room.answers[q.number]?' (server confirmed)':''}</p></section>)}
+ {room.questions.map(q=><section key={q.number} className="ui-card"><div className="ui-question"><span className="ui-room-code">Question {q.number}</span><QuestionContent text={q.text} /></div>{q.image_url&&!q.text.startsWith('[missing-stimulus]')&&<PrivateImage src={q.image_url} alt={'Original question '+q.number} className="w-full h-auto" onLoad={()=>setLoaded(v=>({...v,[q.number]:true}))}/>}
+ {!q.text.startsWith('[missing-stimulus]')&&<div>{Object.entries(q.options).map(([label,text])=><button key={label} disabled={!active||me?.submitted||busy||remaining===0||!!q.image_url&&!loaded[q.number]} aria-pressed={room.answers[q.number]?.label===label} className="ui-option" onClick={()=>select(q,label)}>{label}. <MathText text={matchingChoice(q.text,text)} />{room.status==='finished'&&q.answer===label?' (correct)':''}</button>)}</div>}
+ {active&&!me?.submitted&&<button className="ui-text" disabled={busy||remaining===0} onClick={()=>select(q,null)}>Clear answer</button>}
+ <p className="ui-room-line">Saved answer: {room.answers[q.number]?.label||'None'}{room.answers[q.number]?' (server confirmed)':''}</p></section>)}
  </>}
- </div></main>;
+ </main>;
 }
