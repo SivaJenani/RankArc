@@ -18,14 +18,11 @@ _PROCESSING_LOCK = asyncio.Lock()
 # A PDF that is nothing but page images can only be read by the last-resort OCR,
 # which needs minutes per page on free compute. Past this size the upload cannot
 # finish, so say so at once instead of leaving the paper "processing" for hours.
-NO_TEXT_MESSAGE = ("This PDF has no text in it, only page images. "
+NO_TEXT_MESSAGE = ("No text could be read from this PDF. It looks like page images only. "
                    "Upload the original PDF, not a compressed or scanned copy.")
-COMPRESSED_MESSAGE = ("This PDF was compressed with iLovePDF, which left only page images. "
-                      "Upload the original PDF you downloaded instead.")
-# Fonts are present but nothing can be read out of them. That is neither
-# compression nor an image-only file, so say only what was measured.
-UNREADABLE_TEXT_MESSAGE = ("No readable text could be extracted from this PDF. "
-                           "Upload the original file you downloaded.")
+NO_QUESTIONS_MESSAGE = ("Text was read, but the questions could not be identified. "
+                        "The numbering or layout may be unusual.")
+TOO_LONG_MESSAGE = "This PDF took too long to read. Try a smaller paper or the original PDF."
 OCR_FALLBACK_MAX_PAGES = 12
 OCR_FALLBACK_BUDGET_S = 180.0
 
@@ -79,13 +76,6 @@ def _file_diagnostic(file_path):
     except OSError:
         size = None
     return {"bytes": size, **details}
-
-
-def _no_text_message(producer, has_fonts=False):
-    """Name the cause only when it was measured. The producer never fails an import by itself."""
-    if has_fonts:
-        return UNREADABLE_TEXT_MESSAGE
-    return COMPRESSED_MESSAGE if "ilovepdf" in (producer or "").lower() else NO_TEXT_MESSAGE
 
 
 def set_paper_progress(paper_id, progress, step):
@@ -164,15 +154,11 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
                                tamil=bool(selected_exam and selected_exam.upper().startswith("TNPSC")),
                                budget_seconds=OCR_FALLBACK_BUDGET_S)
         except OcrBudgetExceeded:
-            pages, has_text, producer, details = _pdf_shape(file_path)
-            if not has_text:
-                raise ValueError(_no_text_message(producer, details["fonts"] > 0))
-            raise ValueError("No readable questions were found in this PDF. Check the file and upload it again.")
+            raise ValueError(TOO_LONG_MESSAGE)
         meta, questions = extract_questions(raw, tolerant=True)
         if not questions:
             pages, has_text, producer, details = _pdf_shape(file_path)
-            raise ValueError(_no_text_message(producer, details["fonts"] > 0) if not has_text else
-                             "No readable questions were found in this PDF. Check the file and upload it again.")
+            raise ValueError(NO_TEXT_MESSAGE if not has_text else NO_QUESTIONS_MESSAGE)
         meta["extraction_method"] = "column-aware-ocr"
         meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
         return meta, questions
@@ -216,7 +202,7 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
         # this host. Fail now with the plain reason instead of stalling for hours.
         pages, has_text, producer, details = _pdf_shape(file_path)
         if not has_text and pages > OCR_FALLBACK_MAX_PAGES:
-            raise ValueError(_no_text_message(producer, details["fonts"] > 0))
+            raise ValueError(NO_TEXT_MESSAGE)
         failures = [first]
         gc.collect()
         for name, reader in _fallback_readers(file_path, paper_id, settings, selected_exam):
