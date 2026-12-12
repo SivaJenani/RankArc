@@ -46,13 +46,20 @@ function App() {
     <Route path="/dashboard" element={<Dashboard/>}/><Route path="/upload" element={<DemoUpload/>}/>
     <Route path="/papers/:paperId/sets" element={<PaperSetPicker/>}/><Route path="/papers/:id/review" element={<PaperReview/>}/>
     <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/mock-tests" element={<MockTests/>}/><Route path="/history" element={<History/>}/>
-   </> : <Route element={<ProtectedRoute/>}>
-    <Route path="/profile" element={<Profile/>}/>
-    <Route path="/battle" element={<Battle/>}/><Route path="/battle/:code" element={<Battle/>}/>
+   </> : <>
+    {/* Browsable without an account: the page shell, sample and empty states are public.
+        Every account action on them (upload, start a test, create or join a battle, scores) needs
+        sign-in, and the API stays protected, so this only opens the view. */}
     <Route path="/dashboard" element={<Dashboard/>}/><Route path="/upload" element={<Upload/>}/>
-    <Route path="/papers/:paperId/sets" element={<PaperSetPicker/>}/><Route path="/papers/:id/review" element={<PaperReview/>}/>
-    <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/mock-tests" element={<MockTests/>}/><Route path="/history" element={<History/>}/>
-   </Route>}
+    <Route path="/battle" element={<Battle/>}/><Route path="/battle/:code" element={<Battle/>}/>
+    <Route path="/history" element={<History/>}/>
+    {/* Still account-only: profile, paper sets and review, a live test attempt, results. */}
+    <Route element={<ProtectedRoute/>}>
+     <Route path="/profile" element={<Profile/>}/>
+     <Route path="/papers/:paperId/sets" element={<PaperSetPicker/>}/><Route path="/papers/:id/review" element={<PaperReview/>}/>
+     <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/mock-tests" element={<MockTests/>}/>
+    </Route>
+   </>}
    <Route path="*" element={<Navigate to="/" replace/>}/>
   </Routes><BackToTop/><Toaster position="top-right" toastOptions={{style:{fontFamily:'Inter, sans-serif',fontWeight:600,fontSize:'14px',borderRadius:'12px'},success:{duration:3000},error:{duration:5000}}}/>
  </BrowserRouter>;

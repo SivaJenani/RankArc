@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { getHistory } from '../api/attempts';
+import GuestNotice from '../components/GuestNotice';
+import { useAuthStore } from '../store/authStore';
 import type { AttemptHistory } from '../types';
 
 function formatDate(iso: string) {
@@ -32,19 +34,23 @@ function ScoreBadge({ percentage }: { percentage: number }) {
 }
 
 export default function History() {
+  const token = useAuthStore((s) => s.token);
+  const guest = !token;
   const [history, setHistory] = useState<AttemptHistory[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (guest) { setHistory([]); setLoading(false); return; }
     getHistory()
       .then(setHistory)
       .catch(() => toast.error('Failed to load history.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [guest]);
 
   return (
     <div className="min-h-screen bg-page page-frame py-8">
       <div className="w-full">
+        {guest && <GuestNotice what="see your test history" />}
         <div className="mb-8">
           <h1 className="text-3xl font-black text-fg tracking-tight">Test History</h1>
           <p className="text-muted mt-1 font-medium">All your past mock test attempts</p>
@@ -64,13 +70,13 @@ export default function History() {
                   d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
               </svg>
             </div>
-            <h2 className="text-xl font-bold text-fg">No attempts yet</h2>
-            <p className="text-muted mt-2 mb-6">Take a mock test to see your history here</p>
+            <h2 className="text-xl font-bold text-fg">{guest ? 'Sign in to see your history' : 'No attempts yet'}</h2>
+            <p className="text-muted mt-2 mb-6">{guest ? 'Your finished mock tests will be listed here once you sign in.' : 'Take a mock test to see your history here'}</p>
             <Link
-              to="/dashboard"
+              to={guest ? '/login' : '/dashboard'}
               className="inline-flex items-center gap-2 px-5 py-3 bg-accent text-onaccent font-black rounded-xl hover:bg-accenth transition-colors shadow-md"
             >
-              Go to Dashboard
+              {guest ? 'Sign in' : 'Go to Dashboard'}
             </Link>
           </div>
         ) : (

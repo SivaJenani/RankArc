@@ -264,6 +264,19 @@ export default function Navbar() {
             </>
           ) : (
             <>
+              {/* Guests can open these pages, so they belong in the drawer too. */}
+              <NavLink className={drawerLinkClass} to="/dashboard">
+                <DashboardIcon className="w-5 h-5" />
+                Dashboard
+              </NavLink>
+              <NavLink className={drawerLinkClass} to="/history">
+                <HistoryIcon className="w-5 h-5" />
+                History
+              </NavLink>
+              <NavLink className={drawerLinkClass} to="/battle">
+                <SwordsIcon className="w-5 h-5" />
+                Battle
+              </NavLink>
               <NavLink className={drawerLinkClass} to="/login">
                 <LoginIcon className="w-5 h-5" />
                 Login

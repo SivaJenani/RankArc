@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 interface Props {
   onFileSelect: (file: File) => void;
   uploading?: boolean;
+  disabled?: boolean;
   progress?: number;
   loadedBytes?: number;
   totalBytes?: number;
@@ -20,6 +21,7 @@ const ALLOWED_EXTS = ['.pdf', '.docx', '.doc'];
 export default function UploadZone({
   onFileSelect,
   uploading = false,
+  disabled = false,
   progress = 0,
   loadedBytes = 0,
   totalBytes = 0,
@@ -72,7 +74,7 @@ export default function UploadZone({
   return (
     <div className="space-y-3">
       <div
-        onClick={() => !uploading && inputRef.current?.click()}
+        onClick={() => !uploading && !disabled && inputRef.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
@@ -80,6 +82,7 @@ export default function UploadZone({
           relative border-2 border-dashed rounded-2xl px-4 py-3 text-center cursor-pointer transition-all
           ${dragging ? 'border-accent bg-accent/10' : 'border-fg/25 hover:border-accent hover:bg-accent/5 bg-card/70'}
           ${uploading ? 'pointer-events-none opacity-70' : ''}
+          ${disabled ? 'pointer-events-none opacity-60' : ''}
         `}
       >
         <input
@@ -87,6 +90,7 @@ export default function UploadZone({
           type="file"
           accept=".pdf,.docx"
           className="hidden"
+          disabled={disabled}
           onChange={onInputChange}
         />
 

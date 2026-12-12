@@ -2,13 +2,17 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import UploadZone from '../components/UploadZone';
+import GuestNotice from '../components/GuestNotice';
 import { uploadPaper, getPaperStatus } from '../api/papers';
+import { useAuthStore } from '../store/authStore';
 import { EXAM_GROUPS } from '../constants/exams';
 import './arc-bridge.css';
 
 const STUCK_TIMEOUT_MS = 1_800_000; // 30 min without progress: note it, keep polling
 
 export default function Upload() {
+  const token = useAuthStore((s) => s.token);
+  const guest = !token;
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [examType, setExamType] = useState('');
@@ -23,6 +27,7 @@ export default function Upload() {
   const [processingProgress, setProcessingProgress] = useState(10);
   const [processingStep, setProcessingStep] = useState('Initializing paper parser…');
   const [stuckError, setStuckError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [examValidation, setExamValidation] = useState<{ selected_exam: string; detected_exam: string | null; probable: boolean } | null>(null);
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -105,6 +110,11 @@ export default function Upload() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (guest) {
+      navigate('/login');
+      return;
+    }
+    setFormError(null);
     if (!file) {
       toast.error('Please select a file first.');
       return;
@@ -140,6 +150,8 @@ export default function Upload() {
       setProcessingStep('Extracting document text…');
     } catch (err: any) {
       const msg = err?.response?.data?.detail || err?.message || 'Upload failed. Try again.';
+      // 409 means this account already has this exact paper; show that instead of a generic failure.
+      if (err?.response?.status === 409) setFormError(msg);
       toast.error(msg);
     } finally {
       setUploading(false);
@@ -224,6 +236,12 @@ export default function Upload() {
   return (
     <div className="min-h-[calc(100dvh-65px)] bg-page page-frame py-6">
       <div className="mx-auto w-full max-w-[820px]">
+        {guest && <GuestNotice what="upload a paper" />}
+        {guest && (
+          <p className="mb-5 text-[13px] font-medium text-muted">
+            Guest browsing only: nothing is uploaded, stored or processed until you sign in.
+          </p>
+        )}
         <div className="mb-5">
           <h1 className="text-[26px] font-extrabold text-fg tracking-tight">Upload Paper</h1>
           <p className="text-[13px] text-muted mt-1">Upload a PDF or DOCX of your exam paper</p>
@@ -262,6 +280,7 @@ export default function Upload() {
               progress={uploadProgress}
               loadedBytes={loadedBytes}
               totalBytes={totalBytes}
+              disabled={guest}
             />
           </div>
 
@@ -303,9 +322,14 @@ export default function Upload() {
             <p className="mt-1.5 text-[12px] text-muted">You can leave this blank. If you select an exam, we check it against the paper when possible.</p>
           </div>
 
+          {formError && (
+            <p role="alert" className="text-sm font-semibold text-red-500 bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3">
+              {formError}
+            </p>
+          )}
           <button
             type="submit"
-            disabled={uploading || !file || (examType === 'Other' && customExam.trim().length < 2)}
+            disabled={uploading || (guest ? false : (!file || (examType === 'Other' && customExam.trim().length < 2)))}
             className="!mt-4 w-full py-3 bg-accent hover:bg-accenth text-onaccent font-bold rounded-lg transition-colors disabled:bg-accent/15 disabled:text-muted disabled:cursor-not-allowed"
           >
             {uploading ? (
@@ -316,6 +340,8 @@ export default function Upload() {
                 </svg>
                 Uploading ({uploadProgress}%)…
               </span>
+            ) : guest ? (
+              'Sign in to upload'
             ) : (
               'Upload & Process'
             )}
