@@ -282,6 +282,11 @@ export default function Upload() {
               totalBytes={totalBytes}
               disabled={guest}
             />
+            <p className="mt-2 text-[13px] text-muted font-medium">
+              Big scan? Compressing the PDF first makes it upload and process faster, but heavy
+              compression can blur small text and hurt question extraction. Compress only if the
+              upload is slow or fails.
+            </p>
           </div>
 
           <div>
