@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import os
@@ -8,6 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from fastapi.responses import FileResponse
 from pathlib import Path
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -114,6 +116,30 @@ async def upload_paper(
             detail="File exceeds the 100 MB limit.",
         )
 
+    # Same paper, same owner: refuse a second copy instead of processing it again.
+    # The match is one indexed lookup on (owner_id, file_sha256), so it covers every paper the owner
+    # has, not a recent window. Papers uploaded before this column existed hold NULL and stay outside
+    # detection until a backfill is approved and run. A concurrent duplicate is stopped by the unique
+    # constraint, which is why the insert below also catches IntegrityError.
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: file.file.read(1024 * 1024), b""):
+        digest.update(chunk)
+    file.file.seek(0)
+    file_sha256 = digest.hexdigest()
+    duplicate = (await db.execute(
+        select(Paper.id, Paper.title, Paper.created_at).where(
+            Paper.owner_id == current_user.id, Paper.file_sha256 == file_sha256
+        ).limit(1)
+    )).first()
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f'This paper is already uploaded as "{duplicate.title}" '
+                f'({duplicate.created_at:%d %b %Y}). Open it from My Papers instead of uploading it again.'
+            ),
+        )
+
     filename, file_path = await save_upload_file(file, current_user.id, settings.upload_dir)
 
     title = title.strip() or file.filename or filename
@@ -123,12 +149,24 @@ async def upload_paper(
         filename=filename,
         file_path=file_path,
         status=PaperStatus.uploading,
+        file_sha256=file_sha256,
         meta=json.dumps({"selected_exam": selected_exam} if selected_exam else {}),
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
     db.add(paper)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Two identical uploads raced each other; the unique constraint kept one.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This paper is already being uploaded. Wait for it to finish, "
+                "then open it from My Papers instead of uploading it again."
+            ),
+        )
     await db.refresh(paper)
 
     from app.services.assets import store_paper_file
