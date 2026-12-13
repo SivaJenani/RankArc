@@ -18,6 +18,7 @@ import PaperReview from './pages/PaperReview';
 import TestScreen from './pages/TestScreen';
 import Results from './pages/Results';
 import History from './pages/History';
+import MockTests from './pages/MockTests';
 import Profile from './pages/Profile';
 import { DEMO_MODE, resetDemo } from './api/demo';
 
@@ -44,13 +45,13 @@ function App() {
    {DEMO_MODE ? <>
     <Route path="/dashboard" element={<Dashboard/>}/><Route path="/upload" element={<DemoUpload/>}/>
     <Route path="/papers/:paperId/sets" element={<PaperSetPicker/>}/><Route path="/papers/:id/review" element={<PaperReview/>}/>
-    <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/history" element={<History/>}/>
+    <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/mock-tests" element={<MockTests/>}/><Route path="/history" element={<History/>}/>
    </> : <Route element={<ProtectedRoute/>}>
     <Route path="/profile" element={<Profile/>}/>
     <Route path="/battle" element={<Battle/>}/><Route path="/battle/:code" element={<Battle/>}/>
     <Route path="/dashboard" element={<Dashboard/>}/><Route path="/upload" element={<Upload/>}/>
     <Route path="/papers/:paperId/sets" element={<PaperSetPicker/>}/><Route path="/papers/:id/review" element={<PaperReview/>}/>
-    <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/history" element={<History/>}/>
+    <Route path="/test/:attemptId" element={<TestScreen/>}/><Route path="/results/:attemptId" element={<Results/>}/><Route path="/mock-tests" element={<MockTests/>}/><Route path="/history" element={<History/>}/>
    </Route>}
    <Route path="*" element={<Navigate to="/" replace/>}/>
   </Routes><BackToTop/><Toaster position="top-right" toastOptions={{style:{fontFamily:'Inter, sans-serif',fontWeight:600,fontSize:'14px',borderRadius:'12px'},success:{duration:3000},error:{duration:5000}}}/>
