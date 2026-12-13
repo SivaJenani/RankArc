@@ -240,7 +240,10 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                     source_question = True
                     stem = "Read the question and answer choices in the source image."
                     choices = [f"Option ({chr(65 + index)}) in the source image" for index in range(len(choices))]
-                if not unresolved_choices and (source_question or figures or needs_visual(stem)):
+                # On a scanned page a whole-question band repeats the text and options in the
+                # test view, so the band is not used: the figure pass attaches a
+                # figure-only crop where the question actually has one.
+                if not unresolved_choices and (source_question or figures or (needs_visual(stem) and not page_ocr)):
                     clean_image = hide_printed_answers(image, segment)
                     if figures and not source_question:
                         rect = fitz.Rect(figures[0])

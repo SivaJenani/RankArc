@@ -189,10 +189,24 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
             raise ValueError("No readable text.")
         return extract_questions(raw)
 
+    def attach_figures(meta, questions):
+        """Crop the page's figures and give each one to its question."""
+        try:
+            from app.services.figure_regions import attach_figure_images
+            set_paper_progress(paper_id, 80, "Cropping figures")
+            added = attach_figure_images(file_path, paper_id, settings.upload_dir, questions)
+            if added:
+                meta.setdefault("warnings", []).append(
+                    f"{added} figure(s) were cropped from the page for their questions.")
+        except Exception:
+            logger.exception("Figures could not be cropped; the questions are still saved")
+        return meta, questions
+
     def scanned():
         from app.services.scan_extractor import extract_scanned_paper
-        return extract_scanned_paper(file_path, paper_id, settings.upload_dir,
-                                     lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
+        meta, questions = extract_scanned_paper(file_path, paper_id, settings.upload_dir,
+                                                lambda p, s: set_paper_progress(paper_id, p, s), selected_exam)
+        return attach_figures(meta, questions)
 
     def ocr_worker():
         """Read the paper on the GitHub Actions worker. Raises when it is not usable,
@@ -207,17 +221,9 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
             raise ValueError(NO_QUESTIONS_MESSAGE)
         # The worker sends only where each question sits on the page; the crop
         # itself is cut here, with the same boundaries the local reader uses.
-        if crops:
-            try:
-                from app.services.worker_crops import save_crops
-                set_paper_progress(paper_id, 80, "Cropping question images")
-                urls = save_crops(file_path, paper_id, settings.upload_dir, crops)
-                for question in questions:
-                    url = urls.get(question.get("question_number"))
-                    if url and not question.get("image_url"):
-                        question["image_url"] = url
-            except Exception:
-                logger.exception("Question images could not be cropped; keeping the questions")
+        # The worker sends where each question sits, but a band crop repeats the
+        # question text in the test view. Figures are found from the page itself.
+        attach_figures(meta, questions)
         meta["extraction_method"] = "github-actions-ocr"
         meta["warnings"].append("This file was read on the OCR worker. Check every question against the PDF.")
         return meta, questions
@@ -234,7 +240,7 @@ def _fallback_readers(file_path, paper_id, settings, selected_exam):
             raise ValueError(NO_TEXT_MESSAGE if not has_text else NO_QUESTIONS_MESSAGE)
         meta["extraction_method"] = "column-aware-ocr"
         meta["warnings"].append("This file was read with the fallback reader. Check every question against the PDF.")
-        return meta, questions
+        return attach_figures(meta, questions)
 
     # The worker goes first when it is switched on: it reads the whole paper in
     # minutes instead of an hour on this instance. Anything wrong with it and

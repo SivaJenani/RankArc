@@ -190,8 +190,11 @@ function TestScreenInner() {
   };
 
   const handleOptionSelect = (optionId: number) => {
+    // A figure image under the question does not hold the answer text, so only a
+    // question whose choices live in the image has to wait for that image.
+    const choicesInImage = currentQuestion?.options?.some((option) => isSourceImageChoice(option.text)) ?? false;
     if (isPaused || isSubmitting || currentQuestion?.text.startsWith('[missing-stimulus]') ||
-      (currentQuestion?.image_url && loadedImageSrc !== currentQuestion.image_url)) return;
+      (choicesInImage && currentQuestion?.image_url && loadedImageSrc !== currentQuestion.image_url)) return;
     const qId = questions[currentIndex]?.id;
     if (qId) setAnswer(qId, optionId);
   };
@@ -367,7 +370,8 @@ function TestScreenInner() {
                     onClick={() => handleOptionSelect(opt.id)}
                     aria-label={isSourceImageChoice(opt.text) ? `Choice ${opt.label} shown in the original image` : undefined}
                     disabled={isSubmitting || currentQuestion.text.startsWith('[missing-stimulus]') ||
-                      (!!currentQuestion.image_url && loadedImageSrc !== currentQuestion.image_url)}
+                      (currentQuestion.options.some(option => isSourceImageChoice(option.text))
+                        && !!currentQuestion.image_url && loadedImageSrc !== currentQuestion.image_url)}
                     className={`w-full disabled:opacity-50 flex items-center gap-3 p-4 rounded-xl border-2 text-left transition-all ${
                       isSelected
                         ? 'border-accent bg-accent/15'
