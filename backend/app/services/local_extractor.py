@@ -7,6 +7,9 @@ from app.services.page_furniture import clean_question_text, drop_running_lines
 
 Q_START = re.compile(r"(?m)^[ \t]*(?:(?:Q(?:uestion)?[ \t]*\.?[ \t]*)(\d{1,4})(?:[ \t]*[.)、:]|[ \t]+(?=\S))|(\d{1,4})[ \t]*[.)、:])[ \t]*(?=\S|$)", re.I)
 OPTION = re.compile(r"(?<!\S)(?:\(([A-Ea-e1-5])\)|([A-Ea-e])[.)\]:])[ \t]*")
+# A bracketed label can sit hard against a diagram line, as in "|_|(1)8W", where the
+# pattern above does not see it because the character before it is not a space.
+OPTION_LOOSE = re.compile(r"(?<!\w)(?:\(([A-Ea-e1-5])\)|([A-Ea-e])[.)\]:])[ \t]*")
 ANSWER = re.compile(r"\b(?:Ans(?:wer)?(?:\s+key)?|Correct\s+(?:answer|option))\s*[:.\-]?\s*(?:Option\s*)?\(?([A-Ea-e1-5])\)?\b", re.I)
 KEY_HEADING = re.compile(r"(?im)^\s*(?:answer\s+key|answers|solutions)\s*:?[ \t]*$")
 SET_HEADING = re.compile(r"(?im)^\s*(?:(?:paper|set|shift)\s+(?:[A-Z]|\d+)(?:[^\n]{0,70})|[^\n]{0,70}\bHELD\s+ON\s*:[^\n]+)\s*$")
@@ -16,6 +19,38 @@ def label(value):
     return chr(64 + int(value)) if value.isdigit() else value.upper()
 
 
+def _labels(matches):
+    return [label(match.group(1) or match.group(2)) for match in matches]
+
+
+def _complete(matches):
+    """True when the matches read as an A, B, C ... run of at least two labels."""
+    return len(matches) >= 2 and _labels(matches) == list("ABCDE"[:len(matches)])
+
+
+def _unit_filtered(body, matches):
+    """Drop a bare label that only follows a number, as in "a current of 2 A."."""
+    return [match for match in matches
+            if ")" in match.group() or not re.search(r"\d\s+$", body[:match.start()])]
+
+
+def _pick_matches(body):
+    """Choose the label run for one question, never worse than the plain pattern.
+
+    The loose pattern and the unit rule are preferred, because they keep a unit at the end
+    of a stem and find a label printed against a diagram line. Each is only used when it
+    leaves a complete run; otherwise the next one is tried, so a question is never dropped
+    for the sake of the rule.
+    """
+    strict = list(OPTION.finditer(body))
+    loose = list(OPTION_LOOSE.finditer(body))
+    for matches in (loose, strict):
+        for candidate in (_unit_filtered(body, matches), matches):
+            if _complete(candidate):
+                return candidate
+    return None
+
+
 def parse_block(number: int, body: str) -> dict | None:
     answer_match = ANSWER.search(body)
     correct = label(answer_match.group(1)) if answer_match else None
@@ -23,15 +58,9 @@ def parse_block(number: int, body: str) -> dict | None:
     explanation = explanation_match.group(1).strip() if explanation_match else None
     end = min([m.start() for m in (answer_match, explanation_match) if m] or [len(body)])
     body = body[:end].strip()
-    matches = list(OPTION.finditer(body))
-    # "a current of 2 A." ends the stem with a unit, not an option label. A bracketed label
-    # is never a unit, so only the bare form is checked. Keep the rule only when it still
-    # leaves a full run of labels: a paper whose first label is fused with the text must not
-    # lose the whole question.
-    kept = [match for match in matches
-            if ")" in match.group() or not re.search(r"\d\s+$", body[:match.start()])]
-    if len(kept) >= 4 and [label(match.group(1) or match.group(2)) for match in kept] == list("ABCDE"[:len(kept)]):
-        matches = kept
+    matches = _pick_matches(body)
+    if not matches:
+        return None
     # Lowercase row labels inside paired lists belong to the stem.
     if re.search(r"\(a\).*?\b1[.)]\s+.*?\(b\).*?\b2[.)]\s+", body, re.S):
         for index, marker in enumerate(matches):
@@ -39,7 +68,7 @@ def parse_block(number: int, body: str) -> dict | None:
                 matches = matches[index:]
                 break
     # Require an A,B,... or (1),(2),... sequence. Reject ambiguous repeated labels.
-    if len(matches) < 2 or [label(m.group(1) or m.group(2)) for m in matches] != list("ABCDE"[:len(matches)]):
+    if not _complete(matches):
         return None
     stem = body[:matches[0].start()].strip()
     if not stem:
