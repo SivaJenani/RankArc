@@ -5,6 +5,7 @@ import client from '../api/client';
 import QuestionContent, { matchingChoice } from '../components/QuestionContent';
 import PrivateImage from '../components/PrivateImage';
 import './arc-ui.css';
+import './arc-bridge.css';
 
 type Q = {number:number;text:string;options:Record<string,string>;image_url?:string;answer?:string};
 type Room = {code:string;title:string;status:string;mode:string;duration:number;deadline:number|null;server_now:number;keyed:boolean;me:string;players:{alias:string;ready:boolean;submitted:boolean}[];questions:Q[];answers:Record<string,{label:string|null;version:number}>;reason?:string;outcome?:string;scores?:{alias:string;score:number|null;answered:number}[]};
@@ -20,7 +21,7 @@ export default function Battle(){
  const remaining=room?.deadline?Math.max(0,Math.ceil(room.deadline-serverTime)):room?.duration||0;
  const me=room?.players.find(p=>p.alias===room.me);const active=room?.status==='active';
  const select=async(q:Q,label:string|null)=>{const version=Math.max(versions.current[q.number]||0,room?.answers[q.number]?.version||0)+1;versions.current[q.number]=version;await request('/rooms/'+code+'/answer','put',{number:q.number,label,version});};
- return <main className="battle-page ui-page page-frame">
+ return <main className="battle-page ui-page page-frame arc-page">
  <header className="ui-head">
   <div>
    <p className="ui-eyebrow">FRIEND PRACTICE</p>
