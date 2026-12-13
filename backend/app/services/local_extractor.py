@@ -82,33 +82,8 @@ def parse_block(number: int, body: str) -> dict | None:
         options.append({"label": lbl, "option_text": text, "is_correct": lbl == correct})
     if correct and correct not in [o["label"] for o in options]:
         return None
-    stem, options = _recover_first_label(stem, options)
     return {"question_number": number, "question_text": clean_question_text(stem), "question_type": "mcq",
             "explanation": explanation, "options": options}
-
-
-def _recover_first_label(stem, options):
-    """Move stem prose that was glued onto the first option back where it belongs.
-
-    When the first option's own printed label is missed, its text starts with the rest of
-    the question and carries the label inside it, as in "Find the power dissipated. ... R
-    |_| (1)8W =". The bracketed marker there is the option's own label, so everything
-    before it belongs to the stem. The rule only runs on the first option, only when the
-    other options are already complete, and only when the marker matches that option's
-    label, so a bracketed number inside a formula cannot trigger it.
-    """
-    if len(options) < 4:
-        return stem, options
-    first = options[0]
-    marker = re.search(r"\(([A-Ea-e1-5])\)", first["option_text"])
-    if not marker or label(marker.group(1)) != first["label"]:
-        return stem, options
-    before = first["option_text"][:marker.start()].strip()
-    after = first["option_text"][marker.end():].strip()
-    if not after or len(before.split()) < 2 or not re.search(r"[A-Za-z]{2,}", before):
-        return stem, options
-    return (stem.rstrip() + "\n" + before).strip(), [{"label": first["label"], "option_text": after,
-                                                       "is_correct": first["is_correct"]}, *options[1:]]
 
 
 def extract_questions(raw_text: str, tolerant: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
