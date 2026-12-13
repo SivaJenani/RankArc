@@ -3,67 +3,13 @@ import logging
 import os
 import re
 import uuid
-from statistics import median
 from app.services.scan_text import KEY, needs_visual, center, clean_words, phrase, read_choices, hide_printed_answers
 from pathlib import Path
 from app.services.sections import page_section_markers, categories_from_questions
-from app.services.page_furniture import drop_trailing_fragment
 
 logger = logging.getLogger(__name__)
 # Tesseract otherwise creates many threads per page on small free hosts.
 os.environ.setdefault("OMP_THREAD_LIMIT", "1")
-
-
-def _line_key(line):
-    """Compare a printed line with the same line on another page, ignoring the page number."""
-    text = re.sub(r"[^A-Za-z0-9]+", " ", line).strip().lower()
-    text = re.sub(r"\d+", "#", text)
-    return text if len(text.replace("#", "").strip()) >= 2 else ""
-
-
-def _furniture_lines(doc, Image, pytesseract, samples=3):
-    """Learn the header and footer that repeat on the first pages of the paper.
-
-    A booklet prints the same running head and foot on every page, so a footer such as
-    "PHYSICS PRACTICE - SETA Page 2" must never become part of a question or a choice.
-    """
-    import fitz
-    seen = {}
-    for pno in range(min(samples, len(doc))):
-        pix = doc[pno].get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
-        image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-        for top, bottom in ((0, int(image.height * .07)), (int(image.height * .93), image.height)):
-            try:
-                band = pytesseract.image_to_string(image.crop((0, top, image.width, bottom)),
-                                                   config="--psm 6", timeout=30)
-            except Exception:
-                logger.warning("Page furniture could not be read on page %s", pno + 1, exc_info=True)
-                continue
-            for line in band.splitlines():
-                key = _line_key(line)
-                if key:
-                    seen[key] = seen.get(key, 0) + 1
-    return {key for key, count in seen.items() if count >= 2}
-
-
-def _drop_furniture(words, image, furniture):
-    """Remove the running head and foot so they stay out of stems and choices."""
-    if not furniture or not words:
-        return words
-    band = image.height * .07
-    heights = [word[4] for word in words if word[4] > 0]
-    line_height = median(heights) if heights else 1
-    buckets = {}
-    for index, word in enumerate(words):
-        middle = center(word)
-        if middle <= band or middle >= image.height - band:
-            buckets.setdefault(int(middle // max(line_height, 1)), []).append(index)
-    dropped = set()
-    for indexes in buckets.values():
-        line = [words[i] for i in sorted(indexes, key=lambda i: words[i][1])]
-        if _line_key(" ".join(word[0] for word in line)) in furniture:
-            dropped.update(indexes)
-    return [word for index, word in enumerate(words) if index not in dropped]
 
 
 def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selected_exam=None):
@@ -88,8 +34,6 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
     with fitz.open(pdf_path) as doc:
         if doc.needs_pass:
             raise ValueError("Upload an unlocked PDF.")
-        from app.services.ocr import pytesseract as _tess
-        furniture = _furniture_lines(doc, Image, _tess)
         if len(doc) > 300:
             raise ValueError("Please split scanned PDFs into files of at most 300 pages.")
         for pno, page in enumerate(doc):
@@ -144,7 +88,6 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                     raise ValueError(f"Page {pno + 1} could not be read with local OCR. Upload a clearer scan or searchable PDF.") from exc
                 words = [(data["text"][i].strip(), data["left"][i], data["top"][i], data["width"][i], data["height"][i], float(data["conf"][i]))
                          for i in range(len(data["text"])) if data["text"][i].strip()]
-            words = _drop_furniture(words, image, furniture)
             text = " ".join(w[0] for w in words)
             section_markers = page_section_markers(words)
             if pno == 0 and re.search(r"\bccse\s*iv\s*gt\b", text, re.I):
@@ -315,7 +258,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                     image_url = f"/api/papers/{paper_id}/assets/{filename}"
                 all_questions.append({"question_number": number,
                     "section": current_section,
-                    "question_text": drop_trailing_fragment((leading + "\n\n" + stem) if leading else stem),
+                    "question_text": (leading + "\n\n" + stem) if leading else stem,
                     "question_type": "mcq", "paper_set": paper_label, "image_url": image_url,
                     "options": [{"label": chr(65+j), "option_text": value, "is_correct": chr(65+j) == key}
                                 for j,value in enumerate(choices)], "explanation": None})
