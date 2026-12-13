@@ -1,0 +1,97 @@
+/* Brings the Upload and Battle pages onto the Dashboard's card, type and button
+   shapes. Colours still come from RankArc's theme tokens; no behaviour changes,
+   only the look of the existing ui-* classes. */
+.arc-page {
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding-block: clamp(1.1rem, 2.4vw, 1.9rem) clamp(1.5rem, 3vw, 2.4rem);
+  color: rgb(var(--c-fg));
+}
+.ui-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem 1rem;
+  margin-bottom: 1rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.ui-eyebrow {
+  margin: 0 0 .3rem;
+  color: rgb(var(--c-deeptext));
+  font-size: .66rem;
+  font-weight: 750;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.ui-head h1 {
+  margin: 0 0 .22rem;
+  color: rgb(var(--c-fg));
+  font-size: clamp(1.5rem, 2.6vw, 1.95rem);
+  font-weight: 780;
+  line-height: 1.12;
+  letter-spacing: -.03em;
+}
+.ui-sub, .ui-head p { color: rgb(var(--c-muted)); font-size: .78rem; margin: 0; }
+.ui-card {
+  min-width: 0;
+  padding: .95rem 1.05rem;
+  background: rgb(var(--c-card));
+  border: 1px solid rgb(var(--c-fg) / .09);
+  border-radius: .6rem;
+  box-shadow: none;
+}
+.ui-card + .ui-card { margin-top: .8rem; }
+.ui-card header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 0; border: 0; }
+.ui-card h2 { color: rgb(var(--c-fg)); font-size: 1rem; font-weight: 720; letter-spacing: -.02em; margin: 0; }
+.ui-card h3 { color: rgb(var(--c-fg)); font-size: .85rem; font-weight: 650; line-height: 1.4; letter-spacing: 0; margin: 0 0 .5rem; }
+.ui-group-label {
+  margin: 0 0 .5rem;
+  color: rgb(var(--c-muted));
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.ui-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; align-items: start; }
+@media (max-width: 860px) { .ui-columns { grid-template-columns: minmax(0, 1fr); } }
+.ui-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  min-height: 42px; padding: 0 .85rem; border: 0; border-radius: .45rem;
+  background: rgb(var(--c-accent)); color: rgb(var(--c-onaccent));
+  font-size: .8rem; font-weight: 720;
+}
+.ui-btn:hover:not(:disabled) { background: rgb(var(--c-accenth)); }
+.ui-btn:disabled { opacity: .55; }
+.ui-btn-ghost {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  min-height: 40px; padding: 0 .8rem;
+  border: 1px solid rgb(var(--c-accent) / .55); border-radius: .45rem;
+  background: rgb(var(--c-accent) / .08); color: rgb(var(--c-deeptext));
+  font-size: .8rem; font-weight: 720;
+}
+.ui-btn-ghost:hover:not(:disabled) { background: rgb(var(--c-accent) / .18); }
+.ui-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; }
+.ui-field { margin-top: .6rem; }
+.ui-field label { display: block; margin-bottom: .3rem; color: rgb(var(--c-muted)); font-size: .72rem; font-weight: 600; }
+.ui-input {
+  width: 100%; min-height: 40px; padding: 0 .6rem;
+  border: 1px solid rgb(var(--c-fg) / .12); border-radius: .4rem;
+  background: rgb(var(--c-page)); color: rgb(var(--c-fg)); font-size: .8rem;
+}
+.ui-input:focus { border-color: rgb(var(--c-accent) / .7); outline: 1px solid rgb(var(--c-accent) / .45); }
+.ui-note, .ui-alert {
+  display: flex; gap: .5rem; padding: .6rem .9rem; margin: 0 0 .8rem;
+  border: 1px solid rgb(var(--c-fg) / .09); border-radius: .5rem;
+  background: rgb(var(--c-fg) / .04); color: rgb(var(--c-muted)); font-size: .78rem;
+}
+.ui-note p, .ui-alert { margin: 0; }
+.ui-room-line, .ui-help { color: rgb(var(--c-muted)); font-size: .78rem; margin: .25rem 0; }
+.ui-room-code, .ui-timer { color: rgb(var(--c-deeptext)); font-weight: 720; }
+.ui-check { display: flex; gap: .5rem; margin-top: .6rem; color: rgb(var(--c-muted)); font-size: .78rem; }
+@media (max-width: 620px) {
+  .ui-btn, .ui-btn-ghost { min-height: 44px; }
+  .ui-head { align-items: flex-start; flex-direction: column; }
+}
