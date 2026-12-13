@@ -37,8 +37,6 @@ def center(word):
 
 
 def clean_words(words):
-    if not words:
-        return []
     height = median(w[4] for w in words if w[4] > 0)
     return [w for w in words if (w[4] >= height * .54 and w[3] >= height * .12)
             or re.fullmatch(r"[\d⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉+−×÷±=≠≤≥<>√∛∑∏∫∞∂∆ΔπθλμσΩαβγδ°%‰′″→←↔⇒⇔∈∉⊂⊆∪∩∅.,:;/()\[\]{}^_|]+", w[0])
