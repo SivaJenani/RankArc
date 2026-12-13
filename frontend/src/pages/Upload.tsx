@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import UploadZone from '../components/UploadZone';
 import { uploadPaper, getPaperStatus } from '../api/papers';
 import { EXAM_GROUPS } from '../constants/exams';
+import './arc-bridge.css';
 
 const STUCK_TIMEOUT_MS = 1_800_000; // 30 min without progress: note it, keep polling
 
@@ -222,16 +223,16 @@ export default function Upload() {
 
   return (
     <div className="min-h-[calc(100dvh-65px)] bg-page page-frame py-6">
-      <div className="mx-auto w-full max-w-[680px]">
+      <div className="mx-auto w-full max-w-[820px]">
         <div className="mb-5">
-          <h1 className="text-[32px] font-black text-fg tracking-tight">Upload Paper</h1>
-          <p className="text-[15px] text-muted mt-1 font-medium">Upload a PDF or DOCX of your exam paper</p>
+          <h1 className="text-[26px] font-extrabold text-fg tracking-tight">Upload Paper</h1>
+          <p className="text-[13px] text-muted mt-1">Upload a PDF or DOCX of your exam paper</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-card/80 backdrop-blur border border-fg/10 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5">
+        <form onSubmit={handleSubmit} className="bg-card border border-fg/10 rounded-[10px] p-4 sm:p-5 shadow-none space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-sm font-bold text-fg mb-2">
+            <label className="block text-[13px] font-semibold text-fg mb-1.5">
               Paper Title
             </label>
             <input
@@ -239,14 +240,14 @@ export default function Upload() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. SSC CGL 2026 — Combined Papers"
-              className="w-full px-3 py-3 rounded-xl border border-fg/20 bg-card focus:outline-none focus:ring-2 focus:ring-accent text-fg placeholder-muted/50 font-medium"
+              className="w-full px-3 py-2.5 rounded-lg border border-fg/20 bg-card focus:outline-none focus:ring-2 focus:ring-accent text-fg placeholder-muted/50"
               disabled={uploading}
             />
           </div>
 
           {/* Upload Zone */}
           <div>
-            <label className="block text-sm font-bold text-fg mb-2">
+            <label className="block text-[13px] font-semibold text-fg mb-1.5">
               File
             </label>
             <UploadZone
@@ -265,7 +266,7 @@ export default function Upload() {
           </div>
 
           <div>
-            <label htmlFor="exam-type" className="block text-sm font-bold text-fg mb-2">
+            <label htmlFor="exam-type" className="block text-[13px] font-semibold text-fg mb-1.5">
               Which exam is this paper for? <span className="font-normal text-muted">(optional)</span>
             </label>
             <select
@@ -273,7 +274,7 @@ export default function Upload() {
               value={examType}
               onChange={(event) => setExamType(event.target.value)}
               disabled={uploading}
-              className="w-full px-3 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+              className="w-full px-3 py-2.5 rounded-lg border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
             >
               <option value="">Select an exam (optional)</option>
               {EXAM_GROUPS.map((group) => (
@@ -285,7 +286,7 @@ export default function Upload() {
             </select>
             {examType === 'Other' && (
               <div className="mt-4">
-                <label htmlFor="custom-exam" className="block text-sm font-bold text-fg mb-2">Exam name</label>
+                <label htmlFor="custom-exam" className="block text-[13px] font-semibold text-fg mb-1.5">Exam name</label>
                 <input
                   id="custom-exam"
                   value={customExam}
@@ -295,17 +296,17 @@ export default function Upload() {
                   maxLength={120}
                   disabled={uploading}
                   placeholder="Enter the exam name printed on the paper"
-                  className="w-full px-3 py-3 rounded-xl border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="w-full px-3 py-2.5 rounded-lg border border-fg/20 bg-card text-fg focus:outline-none focus:ring-2 focus:ring-accent"
                 />
               </div>
             )}
-            <p className="mt-1.5 text-sm text-muted">You can leave this blank. If you select an exam, we check it against the paper when possible.</p>
+            <p className="mt-1.5 text-[12px] text-muted">You can leave this blank. If you select an exam, we check it against the paper when possible.</p>
           </div>
 
           <button
             type="submit"
             disabled={uploading || !file || (examType === 'Other' && customExam.trim().length < 2)}
-            className="!mt-4 w-full py-3.5 bg-accent hover:bg-accenth text-onaccent font-black rounded-xl transition-all shadow-md disabled:bg-accent/15 disabled:text-muted disabled:cursor-not-allowed"
+            className="!mt-4 w-full py-3 bg-accent hover:bg-accenth text-onaccent font-bold rounded-lg transition-colors disabled:bg-accent/15 disabled:text-muted disabled:cursor-not-allowed"
           >
             {uploading ? (
               <span className="inline-flex items-center gap-2 justify-center">
