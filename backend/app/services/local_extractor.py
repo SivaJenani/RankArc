@@ -25,9 +25,13 @@ def parse_block(number: int, body: str) -> dict | None:
     body = body[:end].strip()
     matches = list(OPTION.finditer(body))
     # "a current of 2 A." ends the stem with a unit, not an option label. A bracketed label
-    # is never a unit, so only the bare form is checked.
-    matches = [match for match in matches
-               if ")" in match.group() or not re.search(r"\d\s+$", body[:match.start()])]
+    # is never a unit, so only the bare form is checked. Keep the rule only when it still
+    # leaves a full run of labels: a paper whose first label is fused with the text must not
+    # lose the whole question.
+    kept = [match for match in matches
+            if ")" in match.group() or not re.search(r"\d\s+$", body[:match.start()])]
+    if len(kept) >= 4 and [label(match.group(1) or match.group(2)) for match in kept] == list("ABCDE"[:len(kept)]):
+        matches = kept
     # Lowercase row labels inside paired lists belong to the stem.
     if re.search(r"\(a\).*?\b1[.)]\s+.*?\(b\).*?\b2[.)]\s+", body, re.S):
         for index, marker in enumerate(matches):
