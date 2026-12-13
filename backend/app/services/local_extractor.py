@@ -3,6 +3,7 @@ import re
 from collections import Counter
 from typing import Any
 from app.services.sections import section_heading, categories_from_questions
+from app.services.page_furniture import clean_question_text, drop_running_lines
 
 Q_START = re.compile(r"(?m)^[ \t]*(?:(?:Q(?:uestion)?[ \t]*\.?[ \t]*)(\d{1,4})(?:[ \t]*[.)、:]|[ \t]+(?=\S))|(\d{1,4})[ \t]*[.)、:])[ \t]*(?=\S|$)", re.I)
 OPTION = re.compile(r"(?<!\S)(?:\(([A-Ea-e1-5])\)|([A-Ea-e])[.)\]:])[ \t]*")
@@ -23,6 +24,10 @@ def parse_block(number: int, body: str) -> dict | None:
     end = min([m.start() for m in (answer_match, explanation_match) if m] or [len(body)])
     body = body[:end].strip()
     matches = list(OPTION.finditer(body))
+    # "a current of 2 A." ends the stem with a unit, not an option label. A bracketed label
+    # is never a unit, so only the bare form is checked.
+    matches = [match for match in matches
+               if ")" in match.group() or not re.search(r"\d\s+$", body[:match.start()])]
     # Lowercase row labels inside paired lists belong to the stem.
     if re.search(r"\(a\).*?\b1[.)]\s+.*?\(b\).*?\b2[.)]\s+", body, re.S):
         for index, marker in enumerate(matches):
@@ -44,12 +49,14 @@ def parse_block(number: int, body: str) -> dict | None:
         options.append({"label": lbl, "option_text": text, "is_correct": lbl == correct})
     if correct and correct not in [o["label"] for o in options]:
         return None
-    return {"question_number": number, "question_text": stem, "question_type": "mcq",
+    return {"question_number": number, "question_text": clean_question_text(stem), "question_type": "mcq",
             "explanation": explanation, "options": options}
 
 
 def extract_questions(raw_text: str, tolerant: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     raw_text = raw_text.replace("\r\n", "\n").replace("\xa0", " ")
+    # The running head and foot belong to the page, never to a question or a choice.
+    raw_text = drop_running_lines(raw_text)
     key_match = KEY_HEADING.search(raw_text)
     key = {}
     body = raw_text

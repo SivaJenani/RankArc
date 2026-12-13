@@ -37,6 +37,8 @@ def center(word):
 
 
 def clean_words(words):
+    if not words:
+        return []
     height = median(w[4] for w in words if w[4] > 0)
     return [w for w in words if (w[4] >= height * .54 and w[3] >= height * .12)
             or re.fullmatch(r"[\d⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉+−×÷±=≠≤≥<>√∛∑∏∫∞∂∆ΔπθλμσΩαβγδ°%‰′″→←↔⇒⇔∈∉⊂⊆∪∩∅.,:;/()\[\]{}^_|]+", w[0])
@@ -85,8 +87,31 @@ def read_choices(words, number, image):
             and abs(center(previous) - center(word)) < min(previous[4], word[4]) * .5
             for previous in words[:i]
         )
-        if marker and (")" in word[0] or not inside_line):
+        if marker and (
+            (")" in word[0] or not inside_line)
+            # "a current of 2 A." ends a stem with a unit, not an option label. A bracketed
+            # label is never a unit, so only the bare form is checked.
+            and (
+                ")" in word[0]
+                or not any(
+                    previous[1] < word[1]
+                    and abs(center(previous) - center(word)) < min(previous[4], word[4]) * .5
+                    and re.search(r"\d$", previous[0])
+                    for previous in words[:i]
+                )
+            )
+        ):
             anchors[ord(marker[1]) - 65] = i
+    # Real labels stand in the option column. A letter that merely ends a line of the stem is
+    # not one, so keep only the labels that line up with the column the bracketed labels mark.
+    bracketed = [i for i in anchors.values() if ")" in words[i][0]]
+    if len(bracketed) >= 2:
+        xs = sorted(words[i][1] for i in bracketed)
+        tolerance = max(median(words[i][4] for i in bracketed) * 1.5, 12)
+        columns = [xs[0], xs[-1]] if xs[-1] - xs[0] > image.width * .15 else [xs[len(xs) // 2]]
+        anchors = {a: i for a, i in anchors.items()
+                   if ")" in words[i][0]
+                   or any(abs(words[i][1] - column) <= tolerance for column in columns)}
     # On marked papers, the fifth label can be obscured while its text survives.
     for i, word in enumerate(words[:-1]):
         if i and re.match(r"answer\W*\s*not\W*\s*known", phrase(words[i:i+4]), re.I):
