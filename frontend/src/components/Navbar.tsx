@@ -36,6 +36,15 @@ const DashboardIcon = ({ className }: IconProps) => (
   </svg>
 );
 
+const ClipboardIcon = ({ className }: IconProps) => (
+  <svg className={className} {...stroke}>
+    <rect x="5" y="4" width="14" height="17" rx="2" />
+    <path d="M9 4V3h6v1" />
+    <path d="M9 11h6" />
+    <path d="M9 15h4" />
+  </svg>
+);
+
 const HistoryIcon = ({ className }: IconProps) => (
   <svg className={className} {...stroke}>
     <path d="M3 12a9 9 0 1 0 3-6.7" />
@@ -172,7 +181,7 @@ export default function Navbar() {
           <nav aria-label="Main navigation" className="mobile-navigation sm:hidden">
             {[
               { to: '/dashboard', label: 'Home', Icon: DashboardIcon },
-              { to: '/upload', label: 'Upload', Icon: RegisterIcon },
+              { to: '/mock-tests', label: 'Tests', Icon: ClipboardIcon },
               { to: '/history', label: 'History', Icon: HistoryIcon },
               { to: '/battle', label: 'Battle', Icon: SwordsIcon },
             ].map(({ to, label, Icon }) => (
@@ -235,6 +244,10 @@ export default function Navbar() {
               <NavLink className={drawerLinkClass} to="/dashboard">
                 <DashboardIcon className="w-5 h-5" />
                 Dashboard
+              </NavLink>
+              <NavLink className={drawerLinkClass} to="/mock-tests">
+                <ClipboardIcon className="w-5 h-5" />
+                Mock Tests
               </NavLink>
               <NavLink className={drawerLinkClass} to="/history">
                 <HistoryIcon className="w-5 h-5" />
