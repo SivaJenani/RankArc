@@ -7,6 +7,8 @@ helpers so the same page furniture is removed the same way in each.
 import re
 
 PAGE_NUMBER = re.compile(r"(?i)\bpage\s*[-\s]*\d+\b")
+# A line that starts like a question or an option is content, never page furniture.
+CONTENT_START = re.compile(r"^[ \t]{0,3}(?:Q(?:uestion)?[ \t]*\.?[ \t]*)?\d{1,4}[ \t]*[.)、:]|^[ \t]{0,3}\([A-Ea-e1-5]\)")
 FRAGMENT = re.compile(r"[A-Z]{2,4}")
 
 
@@ -28,7 +30,8 @@ def drop_running_lines(text):
     kept = []
     for line in lines:
         key = line_key(line)
-        repeats = key and counts.get(key, 0) >= 2 and "(" not in line and len(line) <= 90
+        repeats = (key and counts.get(key, 0) >= 2 and "(" not in line
+                   and len(line) <= 90 and not CONTENT_START.match(line))
         if PAGE_NUMBER.search(line) or repeats:
             continue
         kept.append(line)

@@ -5,7 +5,11 @@ from typing import Any
 from app.services.sections import section_heading, categories_from_questions
 from app.services.page_furniture import clean_question_text, drop_running_lines
 
+# A printed question start: an optional "Q.", then the number, then a dot, bracket or colon.
 Q_START = re.compile(r"(?m)^[ \t]*(?:(?:Q(?:uestion)?[ \t]*\.?[ \t]*)(\d{1,4})(?:[ \t]*[.)、:]|[ \t]+(?=\S))|(\d{1,4})[ \t]*[.)、:])[ \t]*(?=\S|$)", re.I)
+# The same start, but the number has to sit at the left margin.
+MARGIN_START = re.compile(r"^[ \t]{0,3}(?:(?:Q(?:uestion)?[ \t]*\.?[ \t]*)(\d{1,4})(?:[ \t]*[.)、:]|[ \t]+)|(\d{1,4})[ \t]*[.)、:])[ \t]*(?=\S|$)", re.I)
+WORD = re.compile(r"[A-Za-z]{3,}")
 OPTION = re.compile(r"(?<!\S)(?:\(([A-Ea-e1-5])\)|([A-Ea-e])[.)\]:])[ \t]*")
 # A bracketed label can sit hard against a diagram line, as in "|_|(1)8W", where the
 # pattern above does not see it because the character before it is not a space.
@@ -86,6 +90,42 @@ def parse_block(number: int, body: str) -> dict | None:
             "explanation": explanation, "options": options}
 
 
+def _question_starts(body: str, headings) -> tuple[list, bool]:
+    """Pick the printed question starts, and say whether the numbering made sense.
+
+    A start counts only when its number sits at the left margin, the rest of that line
+    carries a real word, and the number roughly follows the previous one. A jump is
+    believable only when a set heading sits between the two, or when numbering restarts
+    at 1. A wrapped formula line such as "4.003 u, respectively" is therefore not a start.
+    """
+    candidates = list(Q_START.finditer(body))
+    starts = []
+    rejected = []
+    previous = None
+    previous_end = 0
+    for match in candidates:
+        line_start = body.rfind("\n", 0, match.start()) + 1
+        line_end = body.find("\n", match.start())
+        line = body[line_start: line_end if line_end >= 0 else len(body)]
+        margin = MARGIN_START.match(line)
+        if not margin or not WORD.search(line[margin.end():]):
+            rejected.append(match.start())
+            continue
+        number = int(margin.group(1) or margin.group(2))
+        if not 1 <= number <= 1000:
+            continue
+        if previous is not None and not 1 <= number - previous <= 3:
+            heading_between = any(previous_end <= heading.start() < match.start() for heading in headings)
+            if not heading_between and number != 1:
+                rejected.append(match.start())
+                continue
+        starts.append(match)
+        previous = number
+        previous_end = match.end()
+    reliable = not candidates or len(starts) >= len(candidates) * 0.7
+    return starts, rejected, reliable
+
+
 def extract_questions(raw_text: str, tolerant: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     raw_text = raw_text.replace("\r\n", "\n").replace("\xa0", " ")
     # The running head and foot belong to the page, never to a question or a choice.
@@ -101,8 +141,8 @@ def extract_questions(raw_text: str, tolerant: bool = False) -> tuple[dict[str, 
             if num in key and key[num] != val:
                 raise ValueError("The answer key contains conflicting answers. Please check it.")
             key[num] = val
-    starts = list(Q_START.finditer(body))
     headings = list(SET_HEADING.finditer(body))
+    starts, rejected_starts, starts_reliable = _question_starts(body, headings)
     sections = [match for match in re.finditer(r"(?m)^.+$", body) if section_heading(match.group())]
     questions = []
     warnings = []
@@ -124,8 +164,15 @@ def extract_questions(raw_text: str, tolerant: bool = False) -> tuple[dict[str, 
             chunk = body[start.end():min(next_heads)]
         question = parse_block(number, chunk)
         if question is None:
-            skipped.append(number)
-            continue
+            # A number that only looked like a start can cut a real question in half.
+            # End the question there instead of losing it altogether.
+            for cut in [offset for offset in rejected_starts if start.end() <= offset < end]:
+                question = parse_block(number, body[start.end():cut])
+                if question:
+                    break
+            if question is None:
+                skipped.append(number)
+                continue
         preceding = [m for m in headings if m.start() < start.start()]
         explicit = " ".join(preceding[-1].group().split()) if preceding else None
         if explicit != last_explicit:
@@ -176,5 +223,6 @@ def extract_questions(raw_text: str, tolerant: bool = False) -> tuple[dict[str, 
     meta = {"exam_title": title, "paper_sets": [{"label": k, "q_count": v} for k, v in group_counts.items()],
             "categories": categories_from_questions(questions),
             "duration_minutes": duration, "warnings": warnings,
+            "question_starts_reliable": starts_reliable,
             "extraction_method": "local-text-or-tesseract", "unkeyed_questions": unknown}
     return meta, questions

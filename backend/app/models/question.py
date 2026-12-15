@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -8,6 +8,11 @@ from app.models.base import Base, TimestampMixin
 
 class Question(TimestampMixin, Base):
     __tablename__ = "questions"
+    __table_args__ = (
+        # One row per printed question in a set. A resumed run after a restart must never
+        # insert the same question a second time.
+        UniqueConstraint("paper_id", "question_number", "paper_set", name="uq_questions_paper_number_set"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id"), index=True)
