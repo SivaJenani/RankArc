@@ -12,64 +12,6 @@ logger = logging.getLogger(__name__)
 os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
 
-def _gutter(image):
-    """Find the x to split a two-column page at, or None for a single-column page.
-
-    Scores every column of pixels in the middle of the page by how much ink crosses it down
-    the text block. A printed gutter is the one band where almost nothing crosses. When no
-    such band sits near the middle, the page is read whole rather than guessed at.
-    """
-    grey = image.convert("L")
-    width, height = grey.size
-    strip = grey.crop((0, int(height * .08), width, int(height * .92)))
-    rows, cols = strip.height, strip.width
-    pixels = strip.load()
-    ink = []
-    for x in range(cols):
-        dark = 0
-        for y in range(0, rows, 3):
-            if pixels[x, y] < 120:
-                dark += 1
-        ink.append(dark)
-    window = max(4, cols // 300)
-    best_score, best_x = None, None
-    for x in range(int(cols * .40), int(cols * .60)):
-        score = sum(ink[max(0, x - window):x + window + 1]) / (2 * window + 1)
-        if best_score is None or score < best_score:
-            best_score, best_x = score, x
-    if best_score is None or best_score > 5:
-        return None
-    return best_x
-
-
-def _at_column_start(x, width, gutter):
-    """True when a word sits at the left edge of the page or of the second column."""
-    if x < width * .15:
-        return True
-    return bool(gutter) and gutter <= x < gutter + width * .15
-
-
-def _ocr_words(image, pytesseract, language, timeout=90, split=True):
-    """OCR a page in reading order, one column at a time when the page has two columns."""
-    gutter = _gutter(image) if split else None
-    boxes = []
-    if gutter is None:
-        boxes.append((image, 0))
-    else:
-        boxes.append((image.crop((0, 0, gutter, image.height)), 0))
-        boxes.append((image.crop((gutter, 0, image.width, image.height)), gutter))
-    words = []
-    for crop, offset in boxes:
-        data = pytesseract.image_to_data(crop, lang=language, config="--psm 6",
-                                         output_type=pytesseract.Output.DICT, timeout=timeout)
-        for i in range(len(data["text"])):
-            value = data["text"][i].strip()
-            if value:
-                words.append((value, data["left"][i] + offset, data["top"][i],
-                              data["width"][i], data["height"][i], float(data["conf"][i])))
-    return words, gutter
-
-
 def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selected_exam=None):
     import fitz
     from app.services.ocr import pytesseract
@@ -118,7 +60,6 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
             native_text = " ".join(w[4] for w in native)
             if len(re.sub(r"\s", "", native_text)) >= 40 and "\ufffd" not in native_text:
                 page_ocr = False
-                gutter_x = None
                 scale_x, scale_y = image.width / page.rect.width, image.height / page.rect.height
                 words = [(w[4].strip(), int(w[0]*scale_x), int(w[1]*scale_y),
                           int((w[2]-w[0])*scale_x), int((w[3]-w[1])*scale_y), 100.0)
@@ -138,14 +79,15 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                             hindi_scan["hindi"] = devanagari_scan(image)
                         if hindi_scan["hindi"]:
                             ocr_language = "hin+eng"
-                    words, gutter_x = _ocr_words(image, pytesseract, ocr_language, split=pno > 0)
+                    data = pytesseract.image_to_data(image, lang=ocr_language, config="--psm 6", output_type=pytesseract.Output.DICT, timeout=90)
                 except pytesseract.TesseractNotFoundError as exc:
                     raise ValueError("Scanned PDFs require Tesseract OCR. Install Tesseract on the backend and restart it.") from exc
                 except ValueError:
                     raise
                 except Exception as exc:
                     raise ValueError(f"Page {pno + 1} could not be read with local OCR. Upload a clearer scan or searchable PDF.") from exc
-
+                words = [(data["text"][i].strip(), data["left"][i], data["top"][i], data["width"][i], data["height"][i], float(data["conf"][i]))
+                         for i in range(len(data["text"])) if data["text"][i].strip()]
             text = " ".join(w[0] for w in words)
             section_markers = page_section_markers(words)
             if pno == 0 and re.search(r"\bccse\s*iv\s*gt\b", text, re.I):
@@ -185,30 +127,15 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                 and confidence >= 20 and x < image.width * .15
                 for word, x, y, w, h, confidence in words
             )
-            # A page always opens with a question start. When its number is ahead of the one we
-            # expected, questions were missed on an earlier page: continue from the printed
-            # number instead of failing the whole upload.
-            page_first = None
-            for word, x, y, w, h, confidence in sorted(words, key=lambda word: word[2]):
-                if (re.fullmatch(r"[^\w\d]*(\d{1,4})[.,:)]*", word) and not word.startswith(("(", "["))
-                        and confidence >= 20 and _at_column_start(x, image.width, gutter_x)
-                        and image.height * .05 < y < image.height * .91):
-                    page_first = int(re.fullmatch(r"[^\w\d]*(\d{1,4})[.,:)]*", word)[1])
-                    break
-            if page_first is not None and page_first > expected:
-                expected = page_first
-                set_no += 1
             candidates = []
             for word, x, y, w, h, confidence in words:
                 match = (numbered_prefix.fullmatch(word) if has_numbered_prefix
                          else re.fullmatch(r"[^\w\d]*(\d{1,4})[.,:)]*", word))
-                col_lo = gutter_x if (gutter_x and x >= gutter_x) else 0
                 inside_line = any(
-                    col_lo <= other[1] < x and abs(center(other) - (y + h / 2)) < min(other[4], h) * .5
+                    other[1] < x and abs(center(other) - (y + h / 2)) < min(other[4], h) * .5
                     for other in words
                 )
-                if (match and not inside_line and not word.startswith(("(", "["))
-                        and confidence >= 20 and _at_column_start(x, image.width, gutter_x) and y < image.height * .91):
+                if match and not inside_line and confidence >= 20 and x < image.width * .15 and y < image.height * .91:
                     number = int(match[1])
                     # Compilations hold several shifts: numbering restarts at 1 near
                     # the top of a page or right under a new shift/paper heading.
@@ -218,13 +145,10 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                         set_no += 1
                         expected = 1
                     if number == expected:
-                        candidates.append((number, y, h, set_no, x))
+                        candidates.append((number, y, h, set_no))
                         expected += 1
                     elif number > expected and number <= expected + 5:
-                        # A number the scan did not read cleanly: keep the questions around it
-                        # instead of failing the whole upload, and continue from this number.
-                        candidates.append((number, y, h, set_no, x))
-                        expected = number + 1
+                        raise ValueError(f"OCR could not locate question {expected} before {number} on page {pno + 1}. Upload a clearer scan; no partial test was saved.")
             if not candidates:
                 if section_markers:
                     current_section = section_markers[-1][1]
@@ -246,27 +170,19 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
             graphics = [drawing["rect"] for drawing in page.get_drawings()
                         if "rect" in drawing and tuple(drawing["rect"]) not in fraction_bars + radical_strokes]
             graphics.extend(info["bbox"] for info in page.get_image_info())
-            for i, (number, y, height, qset, start_x) in enumerate(candidates):
+            for i, (number, y, height, qset) in enumerate(candidates):
                 preceding_sections = [name for position, name in section_markers if position < y]
                 if preceding_sections:
                     current_section = preceding_sections[-1]
-                # Two printed columns: a question ends where the next question in its own
-                # column starts, and it never borrows words from the other column.
-                left_col = not gutter_x or start_x < gutter_x
-                col_x0, col_x1 = ((0, image.width) if not gutter_x else
-                                  ((0, gutter_x) if left_col else (gutter_x, image.width)))
-                same_col = [c[1] for c in candidates[i + 1:]
-                            if (not gutter_x) or ((c[4] < gutter_x) == left_col)]
-                end = min(same_col) - 12 if same_col else image.height
+                end = candidates[i + 1][1] - 12 if i + 1 < len(candidates) else image.height
                 following_sections = [position for position, _ in section_markers if y + height < position < end]
                 if following_sections:
                     end = min(following_sections) - 12
-                segment = [w for w in words if y-12 <= center(w) < end
-                           and col_x0 <= w[1] < col_x1]
+                segment = [w for w in words if y-12 <= center(w) < end]
                 paper_label = f"Paper {qset}"
                 review_key = f"{paper_label}:{number}"
                 if page_ocr:
-                    source_crop = image.crop((col_x0, max(0, y - 12), col_x1, int(end)))
+                    source_crop = image.crop((0, max(0, y - 12), image.width, int(end)))
                     source_crop.thumbnail((1800, 4000))
                     source_name = uuid.uuid4().hex + ".png"
                     source_crop.save(output / source_name, optimize=True)
@@ -293,7 +209,7 @@ def extract_scanned_paper(pdf_path, paper_id, upload_dir, progress=None, selecte
                         visible = [w[0] for w in segment]
                         choice_count = 5 if any(re.fullmatch(r"\(?E\)|E\.|5[.)]", value) for value in visible) else 4
                         if review_key not in source_images:
-                            source_crop = image.crop((col_x0, max(0, y - 12), col_x1, int(end)))
+                            source_crop = image.crop((0, max(0, y - 12), image.width, int(end)))
                             source_crop.thumbnail((1800, 4000))
                             source_name = uuid.uuid4().hex + ".png"
                             source_crop.save(output / source_name, optimize=True)
