@@ -281,12 +281,7 @@ def _read_document(file_path, paper_id, settings, selected_exam=None):
             logger.exception("The OCR worker could not read this paper; reading locally")
     try:
         result = _read_document_primary(file_path, paper_id, settings, selected_exam)
-        # Ask a second reader when pages continue a question, and also when the
-        # question numbering did not make sense (most numbers looked like starts
-        # were thrown away), because a wrong split loses whole questions.
-        needs_check = (result[0].get("continuation_pages")
-                       or result[0].get("question_starts_reliable") is False)
-        if not (file_path.lower().endswith(".pdf") and needs_check):
+        if not (file_path.lower().endswith(".pdf") and result[0].get("continuation_pages")):
             return result
         # Pages that only continue earlier questions suggest a layout the scan reader
         # may under-read. Keep the best of the readers by question count.
